@@ -1,4 +1,3 @@
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
 import { Context } from '@deepseek-ai/cordis'
 import Timer from '@deepseek-ai/cordis-plugin-timer'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -7,6 +6,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { ToolExecutionResult, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRegistry from '@deepseek-ai/dsh-tools'
+import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import DynamicCordisRunnerService from '../../cordis-host-runner/src/index.ts'
 import { apply, Config, inject, name } from '../src/index.ts'
@@ -21,7 +21,7 @@ async function setup(dynamic?: boolean): Promise<Context> {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRegistry)
-  await ctx.plugin(NativeToolExecutor)
+  ctx.tools.setRoot(new NativeToolRegistry())
   await ctx.plugin(DynamicCordisRunnerService)
   await ctx.plugin({ name, inject, apply, Config }, dynamic === undefined ? undefined : { dynamic })
   return ctx
@@ -102,12 +102,12 @@ describe('cordis_define nested JSON recovery', () => {
 describe('Cordis tool exposure', () => {
   it('keeps dynamic tools out of an inspection-only preset even when a runner is present', async () => {
     const ctx = await setup(false)
-    expect(ctx.tools.schemas().map(tool => tool.name)).toEqual(['cordis_inspect'])
+    expect(ctx.tools.getAll().map(tool => tool.name)).toEqual(['cordis_inspect'])
   })
 
   it('exposes the unified inspection and prior dynamic tools when enabled', async () => {
     const ctx = await setup()
-    expect(ctx.tools.schemas().map(tool => tool.name).sort()).toEqual([
+    expect(ctx.tools.getAll().map(tool => tool.name).sort()).toEqual([
       'cordis_inspect', 'cordis_inspect_list', 'cordis_inspect_query', 'cordis_inspect_self',
       'cordis_define', 'cordis_run', 'cordis_stop', 'cordis_undefine',
     ].sort())

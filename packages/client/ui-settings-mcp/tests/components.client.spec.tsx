@@ -4,7 +4,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
-import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
+import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ConfigForm, ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { McpSettingsSection } from '../src/client/McpSettingsSection.tsx'
@@ -71,6 +71,10 @@ function renderSection(
     useCustomConfigItems: bindSnapshotSelector(itemsStore),
     renderSlot: (_name, _owner, filter) => <div data-testid={`slot-${filter?.only ?? 'all'}`}>custom-tab-body</div>,
     useContextMenu: unusedHook,
+    useDocumentPortal: unusedHook,
+    useDocumentViewport: unusedHook,
+    useMediaQuery: unusedHook,
+    useMobile: unusedHook,
     useRemoteAccess: unusedHook,
     useSessionAccess: unusedHook,
     useSessions: unusedHook,
@@ -78,6 +82,7 @@ function renderSection(
     useSessionRetainInfo: unusedHook,
     usePanelInfo,
     useResource,
+    useTheme: unusedHook,
     useWorkspaceAccess: unusedHook,
     useWorkspaces: unusedHook,
     t: (key, values) => (zh[key as McpSettingsKey] ?? '').replace(/\{(\w+)\}/gu, (_match, name: string) => {

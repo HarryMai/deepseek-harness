@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-编写插件代码前查询 Host 和 Client 的运行时 API；组合启用时，还可使用临时的动态生命周期工具。标准模式提供检查工具；创造模式还提供动态工具与负责持久化 profile 变更的 Plugin Manager。检查注册表由 Cordis host runner 提供；浏览器查询需要已连接的页面。
+编写插件代码前查询 Host 和 Client 的运行时 API；组合启用时，还可使用临时的动态生命周期工具。标准模式和 SDK profile 提供检查工具；创造模式还提供动态工具与负责持久化 profile 变更的 Plugin Manager。检查注册表和 Host provider 由 Cordis host runner 提供；浏览器查询需要已连接的页面。
 
 ## 目录
 
@@ -25,13 +25,11 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-标准模式包含 `cordis_inspect`；创造模式还包含动态工具。其他组合需要在宿主组合里、提供 `cordisInspect` 的 host runner 旁挂载一次 `@deepseek-ai/dsh-tool-cordis/host`，并在每个要暴露工具的 agent preset 里挂载 `@deepseek-ai/dsh-tool-cordis`；仅有 preset 条目不会注册 Host provider。通过 [Plugin Manager](../../boot/plugin-manager/README.zh.md) 安装包含持久插件代码或 MCP 配置的组合包。
+标准模式和 SDK profile 包含 `cordis_inspect`；创造模式还包含动态工具。其他组合需要在宿主组合里挂载一次 `@deepseek-ai/dsh-cordis-host-runner`，它提供 `cordisInspect` 并注册 [Host provider](../cordis-host-runner/README.zh.md#host-inspect-providers)；再在每个要暴露工具的 agent preset 里挂载 `@deepseek-ai/dsh-tool-cordis`。通过 [Plugin Manager](../../boot/plugin-manager/README.zh.md) 安装包含持久插件代码或 MCP 配置的组合包。
 
 启用 `dynamic` 时，旧版检查工具仍可使用。如果组合还提供 `dynamicCordisRunner` 和 `systemPrompt`，会话可以定义并运行临时的模型编写工具、服务或浏览器 UI，而无需将其变为仓库插件。`dynamic` 默认为 `true`；随发行版提供的标准 preset 将其设为 `false`。
 
 结构化参数仍应保持结构化：调用方将 `cordis_inspect.query.input`、`cordis_inspect_query.input`、`cordis_define.plugin` 和 `cordis_define.code` 作为 JSON 对象传入，而不是 JSON 文本。运行时不会改写本来就合法的普通字符串。若模型误把 Cordis 方法或 Define 字段所需的对象写成 JSON 文本，Cordis 边界只有在解码结果通过该字段精确声明的 schema 时才接受它；格式错误或不匹配的文本会报告原有校验失败，或报告该 Define 字段专属的错误。
-
-Host 的 `Config` provider 分页列出运行中的 Loader entry（`offset`、最多 100 的 `limit`、可选的精确插件 `name`；`total` 与 `nextOffset` 界定遍历），每个 entry 带 Loader id、patch 所寻址的树内 id 及其 Config 状态（`schema`、`absent`、`unsupported`、group 与 include 载体为 `tree`、禁用、未导入或已销毁的 entry 为 `inactive`）。它把单个 entry 的原生 Config 投影为自包含的 JSON Schema 文档，同时在 profile 包查找能解析时给出该 entry 的 `packageDir`，即包 README 与构建产物 `lib/` 所在目录。没有 Agent 的调用，或在没有 Loader 的 Host 上的 `Config` 查询，以 `ToolContextUnavailableError` 失败；`Config` 分页字段格式错误时以 `ToolArgsError` 失败；未知 entry id 以 `InspectError` `INSPECT_TARGET_NOT_FOUND` 失败。Host 的 `Runtime` provider 的 `getVersion` 返回 `{ version }`，即用于插件兼容性检查的当前运行 DSH 版本。
 
 ### 最小组合
 
@@ -39,11 +37,10 @@ Host 的 `Config` provider 分页列出运行中的 Loader entry（`offset`、�
 - name: '@deepseek-ai/dsh-cordis-host-runner'
   config:
     vmTimeoutMs: 5000
-- name: '@deepseek-ai/dsh-tool-cordis/host'
 - name: '@deepseek-ai/dsh-tool-cordis'
 ```
 
-[Web bundle patch](../../bundle/web-app/cordis.patch.yml) 挂载 host runner 和 Host provider；[cordis preset patch](../../bundle/web-app/presets/cordis.patch.yml) 添加本工具。带浏览器半的包还额外需要客户端组合里的浏览器 runner 与 UI 包；纯 host 包则两者都不需要。
+[Web bundle patch](../../bundle/web-app/cordis.patch.yml) 挂载 host runner；[cordis preset patch](../../bundle/web-app/presets/cordis.patch.yml) 添加本工具。带浏览器半的包还额外需要客户端组合里的浏览器 runner 与 UI 包；纯 host 包则两者都不需要。
 
 ### 工具能做什么
 
@@ -74,7 +71,7 @@ Host 的 `Config` provider 分页列出运行中的 Loader entry（`offset`、�
 <details>
 <summary>实现细节 — 点击展开</summary>
 
-Host provider 结合生成的 Service/Event 目录、经 app-boot Config 投影器投影的运行中 Loader 树、请求 agent 的工具注册表及当前运行的 DSH 版本。Client provider 通过现有检查注册表同步清单，并从已连接页面回答查询。`/host` 条目负责进程级 provider 注册，每个 preset 条目通过 Cordis effect 持有检查工具和可选的生命周期工具；注册表拒绝重复的 provider id，所以 provider 按进程注册一次。检查直接读取 provider，不维护独立运行时投影，因此不发布不变式配套插件。
+每个 preset 行通过 Cordis effect 注册检查工具和可选的动态生命周期工具，并查询共享的 `cordisInspect` 注册表。注册表拒绝重复的 provider id，所以 Cordis host runner 按进程注册一次 Host provider。Client provider 通过同一注册表同步清单，并从已连接页面回答查询。
 
 </details>
 
@@ -86,7 +83,7 @@ Host provider 结合生成的 Service/Event 目录、经 app-boot Config 投影�
 ## 进一步探索
 
 - [Plugin Manager](../../boot/plugin-manager/README.zh.md) — 持久化组合包安装和启停。
-- [Cordis host runner](../cordis-host-runner/README.zh.md) — 检查注册表和现有运行时消费者。
+- [Cordis host runner](../cordis-host-runner/README.zh.md) — 检查注册表、Host provider 和现有运行时消费者。
 
 <a id="model-experience"></a>
 ## 模型体验
@@ -99,7 +96,7 @@ Host provider 结合生成的 Service/Event 目录、经 app-boot Config 投影�
 
 #### Token 影响
 
-标准模式和创造模式都向模型请求提供检查工具；创造模式还提供动态插件工具 schema 和指南。查询结果追加到转录中；精确查询避免加载无关声明。
+标准模式、创造模式和 SDK profile 都向模型请求提供检查工具；创造模式还提供动态插件工具 schema 和指南。查询结果追加到转录中；精确查询避免加载无关声明。
 
 #### KV Cache 影响
 
@@ -110,7 +107,6 @@ Host provider 结合生成的 Service/Event 目录、经 app-boot Config 投影�
 <a id="known-limitations-and-deferred-work"></a>
 
 - Client 查询需要页面响应，并采用 Host runner 的[有界等待与重试策略](../cordis-host-runner/README.zh.md#client-inspection)。检查不能调用服务方法、配置插件或执行生成代码。
-- `Config.listConfigs` 只遍历 profile 的 Loader 树。Agent preset 的 `plugins` 列表挂载在独立的 preset 树中，所以只出现在 preset 声明里的插件不会被列出，除非 profile 树也挂载了它。
 - 动态包以会话为界、以进程为本。运行时可能影响同一进程中的其他会话。停止会保留定义；移除插件、卸载工具集或重启 DSH 会清除定义。
 
 <a id="dev-note"></a>

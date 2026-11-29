@@ -128,9 +128,9 @@ function defineCode(value: DefineCode | string): DefineCode {
     : value
 }
 
-/** Register inspection and dynamic lifecycle tools. The `/host` entry owns the
- * process-global provider registrations; this entry owns per-agent tools and
- * the optional dynamic runner integration.
+/**
+ * Register inspection and dynamic lifecycle tools over the Host providers that
+ * the Cordis host runner registers once per process.
  * @param ctx Agent-scoped registration context.
  * @param config Whether to enable earlier inspection tools and temporary dynamic lifecycle tools.
  */

@@ -1,7 +1,7 @@
 /** Build and launch the unpackaged Electron shell against the current workspace. */
 
 import { spawn, execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -13,6 +13,7 @@ import { developmentRuntimeDirectory, resolveDesktopBuildTarget } from './deskto
 import { prepareDevelopmentProject } from './development-project.ts'
 import { prepareDevelopmentApp } from './development-app.ts'
 import { prepareDevelopmentState } from './development-state.ts'
+import { buildNativePackage, nativeBuildEnvironment, nativePackageBuildAt, type NativePackageBuild } from './native-package-builds.mjs'
 import { preparePrimaryRuntime } from './prepare-primary-runtime.ts'
 
 const APP_ROOT = resolve(import.meta.dirname, '..')
@@ -77,6 +78,15 @@ async function run(command: string, args: readonly string[], cwd: string, enviro
   })
 }
 
+/** Workspace packages declaring `dsh.native`; development loads them in place, so they build in their own directories. */
+function workspaceNativePackages(): NativePackageBuild[] {
+  const packages = join(REPOSITORY_ROOT, 'packages')
+  return readdirSync(packages, { withFileTypes: true }).filter(group => group.isDirectory())
+    .flatMap(group => readdirSync(join(packages, group.name), { withFileTypes: true }).filter(entry => entry.isDirectory())
+      .map(entry => nativePackageBuildAt(join(packages, group.name, entry.name))))
+    .filter(declaration => declaration !== undefined)
+}
+
 async function runPackageScript(script: string, cwd: string): Promise<void> {
   const packageManager = process.env.npm_execpath
   if (packageManager === undefined || packageManager === '') {
@@ -97,6 +107,7 @@ async function runPackageScript(script: string, cwd: string): Promise<void> {
  * @param projectDir - Prepared development project passed to the main process.
  * @param environment - Environment to inherit and resolve launch overrides from.
  * @param appRoot - Desktop directory containing development state.
+ * @param defaultHome - Optional Harness home override used when `DSH_HOME` is unset in isolated mode.
  * @returns The resolved home, environment, and Electron arguments.
  */
 export function resolveDevelopmentLaunch(
@@ -104,6 +115,7 @@ export function resolveDevelopmentLaunch(
   projectDir: string,
   environment: NodeJS.ProcessEnv = process.env,
   appRoot: string = APP_ROOT,
+  defaultHome?: string,
 ): DesktopDevelopmentLaunch {
   const primaryRuntime = environment.DSH_DESKTOP_PRIMARY_RUNTIME_DIR ?? developmentRuntimeDirectory(environment)
   if (mode === 'compatibility') {
@@ -126,7 +138,7 @@ export function resolveDevelopmentLaunch(
   const mainPort = debugPort('DSH_DESKTOP_MAIN_INSPECT_PORT', 9229, environment)
   const rendererPort = debugPort('DSH_DESKTOP_RENDERER_DEBUG_PORT', 9222, environment)
   const hostPort = debugPort('DSH_DESKTOP_HOST_INSPECT_PORT', 9230, environment)
-  const { home, userData } = prepareDevelopmentState(appRoot, environment)
+  const { home, userData } = prepareDevelopmentState(appRoot, environment, defaultHome)
   const launchArguments = [
     `--inspect=127.0.0.1:${String(mainPort)}`,
     `--remote-debugging-port=${String(rendererPort)}`,
@@ -182,7 +194,11 @@ async function launchElectron(projectDir: string, mode: DesktopDevelopmentLaunch
   await run(electron, launch.arguments, APP_ROOT, launch.environment)
 }
 
-async function main(): Promise<void> {
+/**
+ * Parse CLI flags, build required artifacts unless skipped, and launch unpackaged Desktop.
+ * @returns Resolves after the launched Electron process exits.
+ */
+export async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
       'skip-build': { type: 'boolean', default: false },
@@ -192,6 +208,16 @@ async function main(): Promise<void> {
   if (!values['skip-build']) {
     await runPackageScript('build:artifacts', REPOSITORY_ROOT)
     await runPackageScript('build', APP_ROOT)
+    // Without a C++ toolchain, development uses the consumers' unavailable-addon fallbacks.
+    if (process.platform === 'darwin' || process.platform === 'win32') await runPackageScript('build:native', APP_ROOT).catch((error: unknown) => {
+      console.warn(`desktop development: shared-texture addons not built: ${error instanceof Error ? error.message : String(error)}`)
+    })
+    // Packaging's build environment: on Windows, the MSVC developer environment for this architecture.
+    for (const declaration of workspaceNativePackages()) {
+      try { buildNativePackage(declaration, process.arch, nativeBuildEnvironment(process.arch)) } catch (error) {
+        console.warn(`desktop development: ${declaration.name} native addon not built: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
   }
   for (const path of [
     join(APP_ROOT, 'lib', 'main.js'),

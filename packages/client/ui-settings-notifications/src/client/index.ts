@@ -33,7 +33,7 @@ export { NotificationsSettingsSection } from './NotificationsSettingsSection.tsx
 /** Locale namespace owned by the personal mobile notifications settings UI. */
 const NS = 'settings.customerNotifications'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Personal mobile push notification settings panel. */
     'settings.customerNotifications': NotificationSettingsKey

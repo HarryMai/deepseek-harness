@@ -1,7 +1,7 @@
 /** Custom Configuration settings section for user-managed MCP servers. */
 
 import { useState, type ReactNode } from 'react'
-import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import { serverIssue, type McpSettingsFace } from './settings.ts'
 import type { McpConnectionTestState, McpJsonImportResult, McpServerIssue } from './settings.ts'

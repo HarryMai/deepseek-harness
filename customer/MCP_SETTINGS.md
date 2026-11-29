@@ -25,8 +25,15 @@ Use **Import JSON** to paste a common MCP document with an `mcpServers`, `mcp_se
 
 Each record has a **Test connection** action. The Host accepts this action only from an authenticated owner over a direct loopback connection; do not expose the test route through a proxy that conceals the remote source. Because the Settings page runs globally outside of any specific session context, connection testing for local programs requires a configured working directory in the record. If the working directory is blank, testing is blocked and prompts the user to enter a directory first (`missing-cwd`). When configured, testing starts a temporary stdio process or connects to the HTTP endpoint, completes MCP initialization, lists its tools, and then closes the connection. Testing does not save the draft, turn on either switch, register tools, or leave a reconnect loop running. The result shows only a tool count or a generic failure category; command and endpoint details stay local to the Host.
 
-## Upstream precedence
+## Upstream precedence and comparison with Plugins -> Connectors
 
-The upstream MCP manager keeps a separate global server list with its own Settings controls, connection status, and authorization. The Custom Configuration records described here remain session-scoped and are not synchronized with that list. Give servers different names across the two lists: when names and tool names overlap, the session-scoped tools can shadow global tools, while other tools from both servers remain visible. Disabling a server in one list does not disable its counterpart in the other.
+Upstream now ships an experimental **Connectors** tab (`@deepseek-ai/dsh-client-ui-connectors`) on the **Plugins** page that manages official connectors and lets users add, edit, test, and remove custom MCP server rows (`@deepseek-ai/dsh-mcp-manager/server`) in `cordis.patch.yml`, with credential-backed Bearer tokens, OAuth, custom HTTP headers, and stdio risk confirmation.
 
-When `upstream/master` provides an official implementation or extension of this feature, the upstream design, configuration model, and UI behavior are authoritative. Local work adopts that implementation and retains only additions that do not conflict with it.
+This branch retains **Settings -> Custom Configuration** alongside upstream Connectors because the two solve different runtime scopes:
+
+- **Host-global (upstream Connectors / `dsh-mcp-manager`):** Starts one shared MCP instance per server across the entire Host process with a static configured `cwd`, suited to remote/OAuth services, official connectors, and global tools.
+- **Session-scoped (this branch's `dsh-mcp-client/settings`):** Starts an isolated child process per session, resolves stdio `cwd` dynamically from the active session's workspace directory (falling back to the configured `cwd`, required for project-scoped local tools such as CodeGraph), supports bulk **Import JSON** and pre-save loopback testing, and hosts the `settings.custom-config.item` sub-tab slot used by [Mobile push notifications](MOBILE_NOTIFICATIONS.md).
+
+The two lists use independent storage (`mcp-server-*` profile patch rows vs. the `mcp-client` settings namespace) and do not synchronize. Give servers different names across the two lists: when names and tool names overlap, the session-scoped tools can shadow global tools, while other tools from both servers remain visible. Disabling a server in one list does not disable its counterpart in the other.
+
+When `upstream/master` later adds per-session workspace-scoped stdio management (or an official Custom Configuration extension host), re-evaluate migrating these records and retiring the local MCP panel.

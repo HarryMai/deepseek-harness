@@ -22,6 +22,49 @@ A form namespace is the local id of a uniquely addressed entry in the active pro
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
 
+<a id="ctxcustomernotifications--customernotificationsservice"></a>
+
+### `ctx.customerNotifications` — `CustomerNotificationsService`
+
+Host service that listens to DSH task lifecycle events and dispatches concise mobile push notifications through registered push provider adapters.
+
+```ts cordis-catalog
+/**
+ * Register an additional mobile push provider adapter (e.g. Android, HarmonyOS, Xiaomi)
+ * tied to the caller's Cordis effect lifetime.
+ *
+ * @param adapter - push provider implementation.
+ * @returns disposer that unregisters this adapter.
+ */
+registerProvider(adapter: PushChannelAdapter): () => Promise<void>
+
+/**
+ * Return currently registered mobile push provider identifiers.
+ *
+ * @returns sorted list of provider keys.
+ */
+providers(): string[]
+
+/**
+ * Send one test notification to a staged channel without saving or enabling it.
+ *
+ * @param channel - candidate channel settings.
+ * @param signal - optional caller cancellation signal.
+ * @returns browser-safe delivery outcome.
+ */
+async testChannel( channel: NotificationChannelSettings, signal?: AbortSignal, ): Promise<PushDeliveryResult>
+
+/**
+ * Wait for all currently tracked background notification deliveries to settle.
+ * Primarily useful in deterministic tests and clean shutdown.
+ *
+ * @returns promise that resolves once no background push remains in flight.
+ */
+async flush(): Promise<void>
+```
+
+Source: [`packages/client/ui-settings-notifications/src/index.ts`](../../packages/client/ui-settings-notifications/src/index.ts)
+
 <a id="ctxsettings--settingsforms"></a>
 
 ### `ctx.settings` — `SettingsForms`

@@ -1,102 +1,84 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { describe, expect, it, onTestFinished } from 'vitest'
-import {
-  createDevelopmentProjectDirectory,
-  resolveDevelopmentLaunch,
-} from '../scripts/dev.ts'
+import { spawn } from 'node:child_process'
+import { afterEach, expect, it, vi } from 'vitest'
+import { prepareDevelopmentApp } from '../scripts/development-app.ts'
 
-function fixture(): string {
-  const root = mkdtempSync(join(tmpdir(), 'dsh-desktop-launch-'))
-  onTestFinished(() => { rmSync(root, { recursive: true, force: true }) })
-  return root
+const state = vi.hoisted(() => ({ nativeStatus: 0 }))
+
+vi.mock('node:child_process', async (importOriginal) => {
+  const { EventEmitter } = await import('node:events')
+  return {
+    ...await importOriginal<typeof import('node:child_process')>(),
+    execFileSync: vi.fn(() => '24.17.0'),
+    spawn: vi.fn((_command: string, args: readonly string[]) => {
+      const child = new EventEmitter()
+      queueMicrotask(() => child.emit('exit', args.includes('build:native') ? state.nativeStatus : 0, null))
+      return child
+    }),
+  }
+})
+vi.mock('node:fs', async importOriginal => ({
+  ...await importOriginal<typeof import('node:fs')>(),
+  existsSync: vi.fn(() => true),
+  readdirSync: vi.fn(() => []),
+  readFileSync: vi.fn(() => JSON.stringify({ version: '1.0.0' })),
+}))
+vi.mock('node:module', () => ({ createRequire: () => () => 'fixture-electron' }))
+vi.mock('../scripts/development-app.ts', () => ({ prepareDevelopmentApp: vi.fn(() => 'fixture-macos-launcher') }))
+vi.mock('../scripts/development-project.ts', () => ({ prepareDevelopmentProject: vi.fn() }))
+vi.mock('../scripts/prepare-primary-runtime.ts', () => ({ preparePrimaryRuntime: vi.fn(async () => {}) }))
+vi.mock('../scripts/native-package-builds.mjs', () => ({
+  buildNativePackage: vi.fn(), nativeBuildEnvironment: vi.fn(), nativePackageBuildAt: vi.fn(),
+}))
+
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); state.nativeStatus = 0 })
+
+async function develop(platform: 'darwin' | 'win32', skipBuild = false) {
+  const host = process
+  const argv = host.argv
+  // Node's parseArgs reads the native process object, not the stubbed global.
+  host.argv = ['node', 'dev.ts', ...(skipBuild ? ['--skip-build'] : [])]
+  vi.stubGlobal('process', {
+    ...host, platform, arch: 'x64', exitCode: undefined,
+    env: { ...process.env, npm_execpath: 'fixture-pnpm.cjs' },
+  })
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    vi.resetModules()
+    const { main } = await import('../scripts/dev.ts')
+    await main()
+    expect(error).not.toHaveBeenCalled()
+    expect(process.exitCode).toBeUndefined()
+    return { calls: vi.mocked(spawn).mock.calls, warnings: [...warning.mock.calls] }
+  } finally {
+    vi.unstubAllGlobals()
+    host.argv = argv
+    log.mockRestore(); warning.mockRestore(); error.mockRestore()
+  }
 }
 
-describe('desktop development launcher modes', () => {
-  it('uses the shared DSH_HOME and Electron defaults for the compatibility launcher', () => {
-    const launch = resolveDevelopmentLaunch('compatibility', '/tmp/desktop-project', {
-      DSH_HOME: '/tmp/shared-dsh-home',
-    })
+it.each(['darwin', 'win32'] as const)('builds the native addons before launching the %s development runtime', async (platform) => {
+  const { calls } = await develop(platform)
+  expect(calls.slice(0, -1).map(call => call[1])).toEqual([
+    ['fixture-pnpm.cjs', 'run', 'build:artifacts'],
+    ['fixture-pnpm.cjs', 'run', 'build'],
+    ['fixture-pnpm.cjs', 'run', 'build:native'],
+  ])
+  expect(calls.at(-1)![0]).toBe(platform === 'darwin' ? 'fixture-macos-launcher' : 'fixture-electron')
+  expect(prepareDevelopmentApp).toHaveBeenCalledTimes(platform === 'darwin' ? 1 : 0)
+})
 
-    expect(launch.home).toBe(resolve('/tmp/shared-dsh-home'))
-    expect(launch.userData).toBeUndefined()
-    expect(launch.environment.DSH_HOME).toBe(resolve('/tmp/shared-dsh-home'))
-    expect(launch.environment).toMatchObject({
-      DSH_HOME: resolve('/tmp/shared-dsh-home'),
-      DSH_DESKTOP_DSH_DIR: '/tmp/desktop-project',
-      DSH_DESKTOP_DEV_PROJECT_DIR: '/tmp/desktop-project',
-      DSH_DESKTOP_NODE_BINARY: process.execPath,
-      DSH_DESKTOP_OPEN_DEVTOOLS: '0',
-    })
-    expect(launch.environment.DSH_DESKTOP_HOST_INSPECT_PORT).toBeUndefined()
-    expect(launch.environment.ELECTRON_ENABLE_LOGGING).toBeUndefined()
-    expect(launch.arguments).toEqual([resolve(import.meta.dirname, '..')])
-  })
+it.each(['darwin', 'win32'] as const)('keeps --skip-build from compiling native addons on %s', async (platform) => {
+  const { calls } = await develop(platform, true)
+  expect(calls).toHaveLength(1)
+  expect(calls[0]![0]).toBe(platform === 'darwin' ? 'fixture-macos-launcher' : 'fixture-electron')
+})
 
-  it('resolves the compatibility launcher to ~/.dsh when DSH_HOME is unset', () => {
-    const launch = resolveDevelopmentLaunch('compatibility', '/tmp/desktop-project', {})
-
-    expect(launch.home).toBe(join(homedir(), '.dsh'))
-    expect(launch.environment.DSH_HOME).toBe(launch.home)
-  })
-
-  it('retains an explicit DSH runtime override for the compatibility launcher', () => {
-    const launch = resolveDevelopmentLaunch('compatibility', '/tmp/desktop-project', {
-      DSH_DESKTOP_DSH_DIR: '/tmp/explicit-runtime',
-    })
-
-    expect(launch.environment.DSH_DESKTOP_DSH_DIR).toBe('/tmp/explicit-runtime')
-  })
-
-  it('migrates isolated development state and uses its new locations', () => {
-    const root = fixture()
-    const legacy = join(root, '.desktop-build', 'development')
-    mkdirSync(join(legacy, 'home'), { recursive: true })
-    mkdirSync(join(legacy, 'electron-user-data'))
-    writeFileSync(join(legacy, 'home', 'session.jsonl'), 'session')
-
-    const launch = resolveDevelopmentLaunch('isolated', '/tmp/desktop-project', {}, root)
-
-    expect(launch.home).toBe(join(root, '.desktop-dev', 'home'))
-    expect(launch.userData).toBe(join(root, '.desktop-dev', 'electron-user-data'))
-    expect(readFileSync(join(launch.home, 'session.jsonl'), 'utf8')).toBe('session')
-    expect(existsSync(join(legacy, 'home'))).toBe(false)
-    expect(launch.environment.DSH_DESKTOP_OPEN_DEVTOOLS).toBe('1')
-    expect(launch.arguments).toContain(`--user-data-dir=${launch.userData}`)
-  })
-
-  it('leaves isolated development state untouched in compatibility mode', () => {
-    const root = fixture()
-    const legacyHome = join(root, '.desktop-build', 'development', 'home')
-    mkdirSync(legacyHome, { recursive: true })
-    writeFileSync(join(legacyHome, 'session.jsonl'), 'session')
-
-    resolveDevelopmentLaunch('compatibility', '/tmp/desktop-project', { DSH_HOME: '/tmp/shared-dsh-home' }, root)
-
-    expect(readFileSync(join(legacyHome, 'session.jsonl'), 'utf8')).toBe('session')
-    expect(existsSync(join(root, '.desktop-dev'))).toBe(false)
-  })
-
-  it('forces DevTools closed in compatibility mode', () => {
-    const launch = resolveDevelopmentLaunch('compatibility', '/tmp/desktop-project', {
-      DSH_HOME: '/tmp/shared-dsh-home',
-      DSH_DESKTOP_OPEN_DEVTOOLS: '1',
-    })
-
-    expect(launch.environment.DSH_DESKTOP_OPEN_DEVTOOLS).toBe('0')
-  })
-
-  it('gives each compatibility launch its own disposable project directory', () => {
-    const first = createDevelopmentProjectDirectory('compatibility')
-    const second = createDevelopmentProjectDirectory('compatibility')
-    try {
-      expect(first).not.toBe(second)
-      expect(first).toMatch(/[\\/]apps[\\/]desktop[\\/]\.desktop-build[\\/]development[\\/]compatibility-project-/u)
-      expect(second).toMatch(/[\\/]apps[\\/]desktop[\\/]\.desktop-build[\\/]development[\\/]compatibility-project-/u)
-    } finally {
-      rmSync(first, { recursive: true, force: true })
-      rmSync(second, { recursive: true, force: true })
-    }
-  })
+it.each(['darwin', 'win32'] as const)('reports a native build failure and still launches development on %s', async (platform) => {
+  state.nativeStatus = 1
+  const { calls, warnings } = await develop(platform)
+  expect(warnings).toHaveLength(1)
+  expect(warnings[0]![0]).toContain('build:native exited with 1')
+  expect(calls.at(-1)![0]).toBe(platform === 'darwin' ? 'fixture-macos-launcher' : 'fixture-electron')
 })

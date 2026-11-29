@@ -1,7 +1,7 @@
 /** Browser entry for the Custom Configuration MCP settings section. */
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
-import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots'
+import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only imports expose the slot, locale, remote, and configuration-form Context faces.
 import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
@@ -36,7 +36,7 @@ const NS = 'settings.mcp'
 const MCP_SETTINGS_RPC_CHANNEL = '/mcp-settings'
 const MCP_SETTINGS_TEST_ENDPOINT = 'test'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Custom Configuration MCP settings page. */
     'settings.mcp': McpSettingsKey

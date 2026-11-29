@@ -1,7 +1,7 @@
 /** Custom Configuration panel for personal mobile push notifications. */
 
 import { useState, type ReactNode } from 'react'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   channelIssue,
   type BarkNotificationLevel,
