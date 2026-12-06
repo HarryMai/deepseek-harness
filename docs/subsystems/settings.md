@@ -14,6 +14,10 @@ A form namespace is the local id of a uniquely addressed entry in the active pro
 
 `settings/document-updated` invalidates form descriptors after Loader configuration changes. It is a UI notification; consumers use `loader/volatile-update` only when they need to refresh registration facts.
 
+## Model catalog
+
+`ModelCatalog` is the Host-generation model directory returned by `models/catalog`: it carries the deployment default, routable provider ids, successful provider groups, and isolated provider failures. It is not derived from one Session and remains separate from Session projections.
+
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
 <a id="cordis-surface"></a>
@@ -64,6 +68,29 @@ async flush(): Promise<void>
 ```
 
 Source: [`packages/client/ui-settings-notifications/src/index.ts`](../../packages/client/ui-settings-notifications/src/index.ts)
+
+<a id="ctxmodelcontroller--modelcontroller"></a>
+
+### `ctx.modelController` — `ModelController`
+
+Global model selection API over the LLM registry and the configured Agent default.
+
+```ts cordis-catalog
+/**
+ * Make the default an account model after login when no provider API key is configured.
+ * A saved default naming a listed account model is retained with its reasoning effort.
+ * @returns after saving the first available model or retaining the existing default.
+ */
+@Remote async initializeDefaultModel(): Promise<void>
+
+/**
+ * Describe every currently routable model for Host-generation selectors.
+ * @returns provider-grouped models, the deployment default, and isolated provider failures.
+ */
+@Remote catalog(): Promise<ModelCatalog>
+```
+
+Source: [`packages/api/settings-controller/src/models.ts`](../../packages/api/settings-controller/src/models.ts)
 
 <a id="ctxsettings--settingsforms"></a>
 

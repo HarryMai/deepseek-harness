@@ -14,6 +14,10 @@
 
 `settings/document-updated` 在 Loader 配置变化后使表单描述符失效。这是 UI 通知；消费者仅在需要刷新注册信息时使用 `loader/volatile-update`。
 
+## 模型目录
+
+`ModelCatalog` 是 `models/catalog` 返回的 Host generation 模型目录：它携带部署默认值、可路由 provider id、成功的 provider 分组与相互隔离的 provider 失败。它不由某个 Session 派生，因此与 Session projection 分开保存。
+
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
 <a id="cordis-surface"></a>
@@ -64,6 +68,29 @@ async flush(): Promise<void>
 ```
 
 Source: [`packages/client/ui-settings-notifications/src/index.ts`](../../packages/client/ui-settings-notifications/src/index.ts)
+
+<a id="ctxmodelcontroller--modelcontroller"></a>
+
+### `ctx.modelController` — `ModelController`
+
+Global model selection API over the LLM registry and the configured Agent default.
+
+```ts cordis-catalog
+/**
+ * Make the default an account model after login when no provider API key is configured.
+ * A saved default naming a listed account model is retained with its reasoning effort.
+ * @returns after saving the first available model or retaining the existing default.
+ */
+@Remote async initializeDefaultModel(): Promise<void>
+
+/**
+ * Describe every currently routable model for Host-generation selectors.
+ * @returns provider-grouped models, the deployment default, and isolated provider failures.
+ */
+@Remote catalog(): Promise<ModelCatalog>
+```
+
+Source: [`packages/api/settings-controller/src/models.ts`](../../packages/api/settings-controller/src/models.ts)
 
 <a id="ctxsettings--settingsforms"></a>
 

@@ -338,6 +338,20 @@ export abstract class ReleaseFamily {
 
   /** Executables that prove this family's artifacts install and run. */
   abstract readonly installedEntries: readonly InstalledEntry[]
+
+  /**
+   * The primary executable that proves this family's artifacts install and run, or
+   * `undefined` for a family that publishes no executable.
+   */
+  get installedEntry(): InstalledEntry | undefined {
+    return this.installedEntries[0]
+  }
+
+  /**
+   * Whether the family's installed package publishes `docs/`, a tree only a complete build
+   * stages into `apps/cli/docs`; packing the package without one is refused.
+   */
+  readonly requiresStagedDshDocs: boolean = false
 }
 
 /** Release packages and apps: one shared version across the whole family. */
@@ -384,9 +398,9 @@ class DshFamily extends ReleaseFamily {
 
   /**
    * Require the installed package to carry the documentation and source its
-   * manifest promises. `docs` exists only because `prepack` stages it, and a
-   * stale tree in the checkout would satisfy a weaker check, so the staged
-   * copy must be complete for the pack that publishes it.
+   * manifest promises. `docs` exists only because a complete build stages it
+   * into the ignored `apps/cli/docs`; `release:pack` refuses to run without a
+   * staged tree, and this check refuses a tarball that lost part of it.
    * @param member - the packed member.
    * @param files - every path inside its tarball.
    */
@@ -427,6 +441,8 @@ class DshFamily extends ReleaseFamily {
     { packageName: '@deepseek-ai/dsh', binPath: 'lib/bin.js' },
     { packageName: '@deepseek-ai/dsh-desktop', binPath: 'lib/bin.js' },
   ] as const
+
+  override readonly requiresStagedDshDocs: boolean = true
 }
 
 /** `vendor/*` and `vendor/im/*`: every package keeps its own version line, so every package has its own tag. */

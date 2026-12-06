@@ -14,7 +14,8 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import type { Agent, Inbox } from '@deepseek-ai/dsh-agent'
-import { SESSION_FORMAT_VERSION, Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId, type Session } from '@deepseek-ai/dsh-session'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as settingsPlugin from '@deepseek-ai/dsh-mcp-client/src/settings.ts'
 import {
   DEFAULT_MCP_SETTINGS, MCP_SETTINGS_NAMESPACE,
@@ -51,19 +52,19 @@ const emptyInbox: Inbox = {
   splice: () => [],
 }
 
-function createMockAgent(ctx: Context, id: string, sessionCwd?: string, seed?: ReturnType<Session['snapshotEvents']>): Agent {
+async function createMockAgent(ctx: Context, id: string, sessionCwd?: string, seed?: ReturnType<Session['snapshotEvents']>): Promise<Agent> {
+  if (ctx.get('sessionData') === undefined) await ctx.plugin(MemorySessionDataService)
   const holder: { ctx?: Context } = {}
   const sessionId = SessionId(id)
+  const session = await createUnpublishedSession(ctx, {
+    id: sessionId,
+    ...sessionCwd === undefined ? {} : { meta: { cwd: sessionCwd } },
+    ...seed === undefined ? {} : { seed },
+  })
   const agent: Agent = {
     id: sessionId,
     options: {},
-    session: Session.create(sessionId, seed, {
-      version: SESSION_FORMAT_VERSION,
-      id: sessionId,
-      createdAt: 0,
-      isSeeded: false,
-      ...sessionCwd !== undefined ? { cwd: sessionCwd } : {},
-    }),
+    session,
     model: {
       current: () => undefined,
       select: () => {},
@@ -324,7 +325,7 @@ describe('mcp-client settings configuration', () => {
     const first = { enabled: true, transport: 'stdio' as const, serverName: 'first', command: 'first', args: [], cwd: '/fallback', url: '' }
     const second = { enabled: true, transport: 'stdio' as const, serverName: 'second', command: 'second', args: [], cwd: '/fallback', url: '' }
     await ctx.settings.update(MCP_SETTINGS_NAMESPACE, { enabled: true, servers: { first } })
-    const agent = createMockAgent(ctx, 'workspace-agent', origin)
+    const agent = await createMockAgent(ctx, 'workspace-agent', origin)
     await ctx.parallel('agent/created', { agent, source: 'startup' })
     await vi.waitFor(() => { expect(events.started).toEqual([{ serverName: 'first', cwd: origin }]) })
 
@@ -338,13 +339,13 @@ describe('mcp-client settings configuration', () => {
 
     await ctx.parallel('agent/disposed', { agent })
     await vi.waitFor(() => { expect(events.stopped).toHaveLength(2) })
-    const restored = createMockAgent(ctx, 'workspace-restored', origin, agent.session.snapshotEvents())
+    const restored = await createMockAgent(ctx, 'workspace-restored', origin, agent.session.snapshotEvents())
     await ctx.parallel('agent/created', { agent: restored, source: 'startup' })
     await vi.waitFor(() => {
       expect(events.started.slice(2)).toEqual([{ serverName: 'first', cwd: moved }, { serverName: 'second', cwd: moved }])
     })
 
-    const withoutWorkspace = createMockAgent(ctx, 'workspace-absent')
+    const withoutWorkspace = await createMockAgent(ctx, 'workspace-absent')
     await ctx.parallel('agent/created', { agent: withoutWorkspace, source: 'startup' })
     await vi.waitFor(() => {
       expect(events.started.slice(4)).toEqual([{ serverName: 'first', cwd: '/fallback' }, { serverName: 'second', cwd: '/fallback' }])
@@ -372,8 +373,8 @@ describe('mcp-client settings configuration', () => {
       },
     })
 
-    const agent1 = createMockAgent(first.ctx, 'agent-1', '/project-a')
-    const agent2 = createMockAgent(first.ctx, 'agent-2', undefined)
+    const agent1 = await createMockAgent(first.ctx, 'agent-1', '/project-a')
+    const agent2 = await createMockAgent(first.ctx, 'agent-2', undefined)
 
     await first.ctx.parallel('agent/created', { agent: agent1, source: 'startup' })
     await first.ctx.parallel('agent/created', { agent: agent2, source: 'startup' })
@@ -408,7 +409,7 @@ describe('mcp-client settings configuration', () => {
     const secondEvents: DynamicEvents = { started: [], stopped: [] }
     const second = await bootManager(directory, secondEvents)
 
-    const agentSecond = createMockAgent(second.ctx, 'agent-second', '/project-b')
+    const agentSecond = await createMockAgent(second.ctx, 'agent-second', '/project-b')
     await second.ctx.parallel('agent/created', { agent: agentSecond, source: 'startup' })
 
     await vi.waitFor(() => {
