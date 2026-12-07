@@ -57,7 +57,7 @@ import { SessionScheduleMark } from './SessionScheduleMark.tsx'
 import { TaskTabBindings } from './task-tab-bindings.ts'
 import { createEditorStore } from './editor-store.ts'
 import { TaskManagerPage, type TaskManagerInjected } from './TaskManagerPage.tsx'
-import type { TaskDetailInjected } from './TaskDetail.tsx'
+import type { ScheduleTaskDetailExtraOwnerProps, TaskDetailInjected } from './TaskDetail.tsx'
 import { TaskManagerIcon } from './TaskManagerIcon.tsx'
 import { sessionLinkState } from './session-link.ts'
 import { en, ja, es, fr, de, ru, pt, NS, zh, type ScheduleCatalogKey } from './locales.ts'
@@ -66,7 +66,39 @@ import { en as managerEn, ja as managerJa, es as managerEs, fr as managerFr, de 
 const MANAGER_NS = 'schedule.manager'
 const PANEL_ID = 'schedules' as MainPanelId
 
+/** Owner data passed to extra controls rendered inside an automation task's Rules detail view. */
+export type { ScheduleTaskDetailExtraOwnerProps } from './TaskDetail.tsx'
+
+/** Owner data passed to inline metadata badges rendered on each automation task row. */
+export interface ScheduleTaskRowBadgeOwnerProps {
+  /** Stable task identifier. */
+  readonly taskId: ScheduleId
+  /** Directory the task targets when creating sessions, if any. */
+  readonly cwd?: string
+  /** Linked existing session when `target.kind === 'session'`, if any. */
+  readonly sessionId?: SessionId
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * Emitted after a manual automation task creation request succeeds in the task manager UI.
+     * @param task - newly created automation task entry.
+     * @mode emit
+     */
+    'schedule/ui-task-created'(task: ScheduleCatalogEntry): void
+  }
+}
+
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+  interface SlotMap {
+    /** Extra controls rendered below the built-in fields inside the task manager detail panel. */
+    'schedule.manager.detail.extra': { kind: 'list'; scope: 'root'; owner: ScheduleTaskDetailExtraOwnerProps }
+    /** Extra controls rendered below the built-in fields inside the right-sidebar task detail tab. */
+    'schedule.tab.detail.extra': { kind: 'list'; scope: 'root'; owner: ScheduleTaskDetailExtraOwnerProps }
+    /** Inline metadata badges rendered in each automation task row's summary line. */
+    'schedule.manager.row.badge': { kind: 'list'; scope: 'root'; inline: true; owner: ScheduleTaskRowBadgeOwnerProps }
+  }
   interface LocaleNamespaceMap {
     /** Active Schedule catalog copy. */
     'schedule.catalog': ScheduleCatalogKey
@@ -206,6 +238,9 @@ export function apply(ctx: ClientContext): void {
       name: 'sidebar.right.pane.tab',
       key: SCHEDULE_TASK_ID,
       locale: MANAGER_NS,
+      children: {
+        'schedule.tab.detail.extra': { kind: 'list', scope: 'root' },
+      },
       store: createEditorStore(),
       inject: (): ScheduleTaskTabInjected => ({ ...detail, taskBindings }),
     }, ScheduleTaskTab))
@@ -224,6 +259,10 @@ export function apply(ctx: ClientContext): void {
       name: 'main',
       key: PANEL_ID,
       locale: MANAGER_NS,
+      children: {
+        'schedule.manager.detail.extra': { kind: 'list', scope: 'root' },
+        'schedule.manager.row.badge': { kind: 'list', scope: 'root', inline: true },
+      },
       store: createEditorStore(),
       inject: (): TaskManagerInjected => ({
         ...detail,
@@ -237,6 +276,7 @@ export function apply(ctx: ClientContext): void {
           const result = await settle(() => ctx.remote.schedule.create(request))
           if (result === undefined) return { failed: 'host.createError' }
           if (!result.ok) return { failed: inputCorrection(result.error) ?? 'host.createError' }
+          ctx.emit('schedule/ui-task-created', result.value)
           manager.retainCreated(result.value)
           await refresh()
           return { created: result.value }

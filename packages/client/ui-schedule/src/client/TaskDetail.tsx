@@ -82,12 +82,26 @@ export interface TaskDetailInjected extends DeliveryHistoryInjected {
   readonly onOpenSession: (id: SessionId) => void
 }
 
+/** Owner data passed to extra controls rendered inside an automation task's Rules detail view. */
+export interface ScheduleTaskDetailExtraOwnerProps {
+  /** Existing task id, or `undefined` when creating a new task manually. */
+  readonly taskId?: ScheduleId
+  /** Working directory selected for session-creating targets, if any. */
+  readonly cwd?: string
+  /** Linked existing session id when `target.kind === 'session'`, if any. */
+  readonly sessionId?: SessionId
+  /** Whether the task editor fields are currently disabled. */
+  readonly disabled: boolean
+}
+
 /** One task's detail, as the Tasks page and the task tab both compose it. */
 type TaskDetailCommonProps = TaskDetailInjected
   & TaskEditorStoreProps
   & PropsLocale<'schedule.manager'>
   & Pick<PropsRuntime<'main'>, 'useSessions' | 'useWorkspaces'>
   & {
+    /** Optional extension slot renderer placed below the built-in rule fields. */
+    readonly renderExtra?: (owner: ScheduleTaskDetailExtraOwnerProps) => ReactNode
     /** Element id shared by the detail panels and any control that points at them. */
     readonly id: string
     /** Catalog query state; loading disables saved-task actions. */
@@ -434,6 +448,13 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
           <TaskEditorFields draft={draft} onChange={setDraft}
             disabled={pending || executionActive || deletingTask} held={actionHold}
             projects={projects} original={base} t={t} />
+          {props.renderExtra?.({
+            ...(task === undefined ? {} : { taskId: task.id }),
+            ...(draft.target === 'session'
+              ? (draft.sessionId === '' ? {} : { sessionId: draft.sessionId as SessionId })
+              : (draft.cwd === '' ? {} : { cwd: draft.cwd })),
+            disabled: pending || executionActive || deletingTask,
+          })}
           {draft.target === 'new'
             && <NewSessionLimit load={hostActions.loadNewSessionInterval} t={t} />}
           {failure === null && issue !== undefined && issue !== 'incomplete'

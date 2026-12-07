@@ -12,11 +12,13 @@ import { Context, Service, type Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-client-connection'
+import type { UserMessage } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-title'
 import type {} from '@deepseek-ai/dsh-settings'
 import type { ApprovalRequestEvent } from '@deepseek-ai/dsh-user-approval/types'
 import type { AskUserQuestionRequestEvent } from '@deepseek-ai/dsh-user-questions/types'
+import type {} from '@deepseek-ai/dsh-workspace'
 import { PUSH_COPY } from './locales/push.ts'
 import {
   buildApprovalMessage,
@@ -34,14 +36,17 @@ import {
   DEFAULT_NOTIFICATION_EVENTS,
   DEFAULT_NOTIFICATION_SETTINGS,
   DEFAULT_NOTIFICATION_TIMEOUT_MS,
+  NOTIFICATION_SCOPE_MODES,
   NOTIFICATIONS_RPC_CHANNEL,
   NOTIFICATIONS_SETTINGS_NAMESPACE,
   NOTIFICATIONS_TEST_ENDPOINT,
   PUSH_PROVIDER_TYPES,
   channelIssue,
+  resolveNotificationTargetChannels,
   type NotificationChannelSettings,
   type NotificationEventKind,
   type NotificationEventsConfig,
+  type NotificationScopeMode,
   type NotificationSettings,
   type PushDeliveryResult,
   type PushMessage,
@@ -89,6 +94,8 @@ const NotificationChannelSchema = z.object({
   level: z.union([...BARK_NOTIFICATION_LEVELS]).default(''),
 })
 
+const NotificationScopeModeSchema = z.union([...NOTIFICATION_SCOPE_MODES]).default('inherit')
+
 /** Live profile configuration accepted by {@link CustomerNotificationsService}. */
 export interface Config {
   /** Master switch controlling whether mobile notifications are sent. */
@@ -99,6 +106,14 @@ export interface Config {
   events: Volatile<NotificationEventsConfig>
   /** Saved mobile push channels keyed by stable local record id. */
   channels: Volatile<Record<string, NotificationChannelSettings>>
+  /** Per-workspace push overrides keyed by WorkspaceId. */
+  workspaces: Volatile<Record<string, NotificationScopeMode>>
+  /** Per-automation-task push overrides keyed by ScheduleId. */
+  schedules: Volatile<Record<string, NotificationScopeMode>>
+  /** Optional selected channel-id subset per WorkspaceId. */
+  workspaceChannels: Volatile<Record<string, readonly string[]>>
+  /** Optional selected channel-id subset per ScheduleId. */
+  scheduleChannels: Volatile<Record<string, readonly string[]>>
 }
 
 /** Editable live configuration schema persisted through the active profile patch. */
@@ -107,7 +122,82 @@ export const Config = z.object({
   timeoutMs: z.number().step(1).min(500).max(MAX_TIMEOUT_MS).default(DEFAULT_NOTIFICATION_TIMEOUT_MS).volatile(),
   events: NotificationEventsSchema.default({ ...DEFAULT_NOTIFICATION_EVENTS }).volatile(),
   channels: z.dict(NotificationChannelSchema).default({}).volatile(),
+  workspaces: z.dict(NotificationScopeModeSchema).default({}).volatile(),
+  schedules: z.dict(NotificationScopeModeSchema).default({}).volatile(),
+  workspaceChannels: z.dict(z.array(z.string())).default({}).volatile(),
+  scheduleChannels: z.dict(z.array(z.string())).default({}).volatile(),
 })
+
+const MAX_PARENT_SESSION_HOPS = 16
+const SCHEDULE_SINGLE_HEADER = '[SCHEDULE REMINDER]'
+const SCHEDULE_BATCH_HEADER = '[SCHEDULE REMINDER BATCH]'
+const SCHEDULE_ID_PREFIX = 'schedule_id_json: '
+const REMINDERS_JSON_PREFIX = 'reminders_json: '
+
+/** Parse JSON safely, returning `undefined` on malformed input. */
+function parseJsonSafely(raw: string): unknown {
+  try {
+    return JSON.parse(raw)
+  } catch (_malformedJson) {
+    // Non-JSON framing lines are ignored rather than disrupting notification evaluation.
+    return undefined
+  }
+}
+
+/**
+ * Extract automation task ids from a schedule-delivered `user/message`.
+ * Returns an empty array for ordinary human messages and non-execution schedule notices.
+ *
+ * @param message - user message observed on a Session turn.
+ * @returns unique automation task ids carried by the reminder framing.
+ */
+export function extractScheduleIdsFromMessage(message: UserMessage): readonly string[] {
+  const sourceKind: string = message.source.kind
+  if (sourceKind !== 'schedule') return []
+  const texts: string[] = []
+  const { content } = message
+  if (typeof content === 'string') {
+    texts.push(content)
+  } else if (Array.isArray(content)) {
+    for (const part of content) {
+      if (isPlainObject(part) && part.type === 'text' && typeof part.text === 'string') {
+        texts.push(part.text)
+      }
+    }
+  }
+  const ids = new Set<string>()
+  for (const text of texts) {
+    const lines = text.split('\n')
+    const header = lines[0]?.trim()
+    if (header === SCHEDULE_SINGLE_HEADER) {
+      const idLine = lines.find(line => line.startsWith(SCHEDULE_ID_PREFIX))
+      if (idLine === undefined) continue
+      const parsed = parseJsonSafely(idLine.slice(SCHEDULE_ID_PREFIX.length))
+      if (typeof parsed === 'string' && parsed.length > 0) ids.add(parsed)
+    } else if (header === SCHEDULE_BATCH_HEADER) {
+      const batchLine = lines.find(line => line.startsWith(REMINDERS_JSON_PREFIX))
+      if (batchLine === undefined) continue
+      const parsed = parseJsonSafely(batchLine.slice(REMINDERS_JSON_PREFIX.length))
+      if (!Array.isArray(parsed)) continue
+      for (const item of parsed) {
+        if (isPlainObject(item) && typeof item.schedule_id === 'string' && item.schedule_id.length > 0) {
+          ids.add(item.schedule_id)
+        }
+      }
+    }
+  }
+  return [...ids]
+}
+
+interface TurnScheduleState {
+  readonly turn: number
+  readonly scheduleIds: readonly string[]
+}
+
+interface NotificationScope {
+  readonly workspaceId?: string | undefined
+  readonly scheduleIds: readonly string[]
+}
 
 /** Optional test/runtime dependencies for {@link CustomerNotificationsService}. */
 export interface CustomerNotificationsOptions {
@@ -166,6 +256,7 @@ export class CustomerNotificationsService extends Service {
   private readonly inFlight = new Set<Promise<void>>()
   private readonly lifetime = new AbortController()
   private readonly turnStepCounts = new Map<SessionId, Map<number, number>>()
+  private readonly activeTurnSchedules = new Map<SessionId, TurnScheduleState>()
   private readonly fetchImpl: PushFetch | undefined
   private stopped = false
 
@@ -292,41 +383,57 @@ export class CustomerNotificationsService extends Service {
 
     ctx.on('session/disposed', (session) => {
       this.turnStepCounts.delete(session.id)
+      this.activeTurnSchedules.delete(session.id)
     })
 
     yield async () => {
       this.stopped = true
       this.lifetime.abort(new Error('customer-notifications service disposed'))
       this.turnStepCounts.clear()
+      this.activeTurnSchedules.clear()
       await this.flush()
     }
   }
 
   private onApprovalRequest(request: ApprovalRequestEvent): void {
-    const taskLabel = this.sessionLabel(request.agent.session)
-    this.notify('approvalRequired', buildApprovalMessage({
-      taskLabel,
-      toolName: request.toolName,
-    }))
+    const session = request.agent.session
+    const taskLabel = this.sessionLabel(session)
+    this.notify(
+      'approvalRequired',
+      buildApprovalMessage({
+        taskLabel,
+        toolName: request.toolName,
+      }),
+      this.resolveSessionScope(session),
+    )
   }
 
   private onUserQuestionRequest(request: AskUserQuestionRequestEvent): void {
     const session = request.agent?.session
     const taskLabel = session === undefined ? undefined : this.sessionLabel(session)
+    const scope = session === undefined ? { scheduleIds: [] } : this.resolveSessionScope(session)
     const kind = classifyUserQuestionRequest(request)
     if (kind === 'approval') {
       const subjectName = request.questions.find(item => item.intent?.kind === 'approval')?.intent
       const subject = subjectName?.kind === 'approval' ? subjectName.subject?.name : undefined
-      this.notify('approvalRequired', buildApprovalMessage({
-        ...(taskLabel === undefined ? {} : { taskLabel }),
-        ...(subject === undefined ? {} : { subjectName: subject }),
-      }))
+      this.notify(
+        'approvalRequired',
+        buildApprovalMessage({
+          ...(taskLabel === undefined ? {} : { taskLabel }),
+          ...(subject === undefined ? {} : { subjectName: subject }),
+        }),
+        scope,
+      )
       return
     }
-    this.notify('manualActionRequired', buildManualActionMessage({
-      ...(taskLabel === undefined ? {} : { taskLabel }),
-      isPlanReview: kind === 'plan-review',
-    }))
+    this.notify(
+      'manualActionRequired',
+      buildManualActionMessage({
+        ...(taskLabel === undefined ? {} : { taskLabel }),
+        isPlanReview: kind === 'plan-review',
+      }),
+      scope,
+    )
   }
 
   private onSessionEvent(session: Session, event: SessionEvent): void {
@@ -334,6 +441,21 @@ export class CustomerNotificationsService extends Service {
       const turns = this.turnStepCounts.get(session.id) ?? new Map<number, number>()
       turns.set(event.data.turn, 0)
       this.turnStepCounts.set(session.id, turns)
+      this.activeTurnSchedules.set(session.id, { turn: event.data.turn, scheduleIds: [] })
+      return
+    }
+    if (event.type === 'user/message') {
+      const scheduleIds = extractScheduleIdsFromMessage(event.data)
+      if (scheduleIds.length > 0) {
+        const current = this.activeTurnSchedules.get(session.id)
+        const merged = current === undefined
+          ? scheduleIds
+          : [...new Set([...current.scheduleIds, ...scheduleIds])]
+        this.activeTurnSchedules.set(session.id, {
+          turn: current?.turn ?? -1,
+          scheduleIds: merged,
+        })
+      }
       return
     }
     if (event.type === 'step/start') {
@@ -350,8 +472,22 @@ export class CustomerNotificationsService extends Service {
     turns?.delete(event.data.turn)
     if (turns !== undefined && turns.size === 0) this.turnStepCounts.delete(session.id)
 
+    const turnSchedule = this.activeTurnSchedules.get(session.id)
+    const turnScheduleIds = turnSchedule !== undefined
+      && (turnSchedule.turn === event.data.turn || turnSchedule.turn === -1)
+      ? turnSchedule.scheduleIds
+      : []
+    if (turnSchedule !== undefined && (turnSchedule.turn === event.data.turn || turnSchedule.turn === -1)) {
+      this.activeTurnSchedules.delete(session.id)
+    }
+
     // Subagent turns are internal delegation work; only top-level sessions notify on turn completion/interruption.
     if (session.header.origin === 'subagent') return
+
+    const scope: NotificationScope = {
+      workspaceId: this.workspaceIdOf(session),
+      scheduleIds: turnScheduleIds,
+    }
 
     const reason = event.data.reason
     if (reason.kind === 'completed') {
@@ -360,18 +496,58 @@ export class CustomerNotificationsService extends Service {
       // Skip intermediate turns when follow-up or steering input is already queued to run next.
       const agent = this.ctx.get('agents')?.get(session.id)
       if (agent !== undefined && (agent.inbox.nextTurn.length > 0 || agent.inbox.nextStep.length > 0)) return
-      this.notify('taskCompleted', buildTaskCompletedMessage({
-        taskLabel: this.sessionLabel(session),
-      }))
+      this.notify(
+        'taskCompleted',
+        buildTaskCompletedMessage({
+          taskLabel: this.sessionLabel(session),
+        }),
+        scope,
+      )
       return
     }
 
     const interruption = passiveInterruptionReason(reason)
     if (interruption !== undefined) {
-      this.notify('passiveInterruption', buildPassiveInterruptionMessage({
-        reasonText: interruption,
-        taskLabel: this.sessionLabel(session),
-      }))
+      this.notify(
+        'passiveInterruption',
+        buildPassiveInterruptionMessage({
+          reasonText: interruption,
+          taskLabel: this.sessionLabel(session),
+        }),
+        scope,
+      )
+    }
+  }
+
+  private rootSessionOf(session: Session): Session {
+    let current = session
+    const sessions = this.ctx.get('sessions')
+    for (let hops = 0; hops < MAX_PARENT_SESSION_HOPS; hops += 1) {
+      if (current.header.origin !== 'subagent' || current.header.parentSession === undefined) break
+      const parent = sessions?.get(current.header.parentSession)
+      if (parent === undefined || parent.id === current.id) break
+      current = parent
+    }
+    return current
+  }
+
+  private workspaceIdOf(session: Session): string | undefined {
+    const registry = this.ctx.get('workspaceRegistry')
+    if (registry === undefined) return undefined
+    const workspaces = registry.list()
+    const byMembership = workspaces.find(workspace => workspace.sessionIds.includes(session.id))
+    if (byMembership !== undefined) return byMembership.id
+    const cwd = session.header.cwd
+    if (cwd === undefined) return undefined
+    return workspaces.find(workspace => workspace.path === cwd)?.id
+  }
+
+  private resolveSessionScope(session: Session): NotificationScope {
+    const owner = this.rootSessionOf(session)
+    const scheduleIds = this.activeTurnSchedules.get(owner.id)?.scheduleIds ?? []
+    return {
+      workspaceId: this.workspaceIdOf(owner),
+      scheduleIds,
     }
   }
 
@@ -386,6 +562,10 @@ export class CustomerNotificationsService extends Service {
       enabled: this.config.enabled.get(),
       events: this.config.events.get(),
       channels: this.config.channels.get(),
+      workspaces: this.config.workspaces.get(),
+      schedules: this.config.schedules.get(),
+      workspaceChannels: this.config.workspaceChannels.get(),
+      scheduleChannels: this.config.scheduleChannels.get(),
     }
   }
 
@@ -396,16 +576,25 @@ export class CustomerNotificationsService extends Service {
       : DEFAULT_NOTIFICATION_TIMEOUT_MS
   }
 
-  private notify(kind: NotificationEventKind, message: PushMessage): void {
+  private notify(kind: NotificationEventKind, message: PushMessage, scope: NotificationScope): void {
     if (this.stopped || this.ctx.fiber.uid === null) return
     const settings = this.currentSettings()
     if (!settings.enabled || !settings.events[kind]) return
 
-    const targets = Object.entries(settings.channels).filter(([, channel]) => {
+    const activeEntries = Object.entries(settings.channels).filter(([, channel]) => {
       if (!channel.enabled) return false
       const adapter = this.registry.get(channel.provider)
       return adapter !== undefined && adapter.validate(channel) === undefined
     })
+    if (activeEntries.length === 0) return
+
+    const targetIds = new Set(resolveNotificationTargetChannels(
+      settings,
+      scope.scheduleIds,
+      scope.workspaceId,
+      activeEntries.map(([id]) => id),
+    ))
+    const targets = activeEntries.filter(([id]) => targetIds.has(id))
     if (targets.length === 0) return
 
     const timeoutMs = this.resolveTimeoutMs()

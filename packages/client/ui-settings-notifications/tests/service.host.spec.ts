@@ -13,6 +13,7 @@ import {
   type Config,
   type NotificationChannelSettings,
   type NotificationEventsConfig,
+  type NotificationScopeMode,
   type PushFetch,
 } from '../src/index.ts'
 
@@ -21,6 +22,10 @@ interface PlainConfig {
   timeoutMs: number
   events: NotificationEventsConfig
   channels: Record<string, NotificationChannelSettings>
+  workspaces: Record<string, NotificationScopeMode>
+  schedules: Record<string, NotificationScopeMode>
+  workspaceChannels: Record<string, string[]>
+  scheduleChannels: Record<string, string[]>
 }
 
 function makeConfig(overrides: {
@@ -28,6 +33,10 @@ function makeConfig(overrides: {
   timeoutMs?: number
   events?: Partial<NotificationEventsConfig>
   channels?: Record<string, NotificationChannelSettings>
+  workspaces?: Record<string, NotificationScopeMode>
+  schedules?: Record<string, NotificationScopeMode>
+  workspaceChannels?: Record<string, string[]>
+  scheduleChannels?: Record<string, string[]>
 } = {}): PlainConfig {
   return {
     enabled: overrides.enabled ?? true,
@@ -45,10 +54,18 @@ function makeConfig(overrides: {
         deviceKey: 'key-iphone',
       },
     },
+    workspaces: overrides.workspaces ?? {},
+    schedules: overrides.schedules ?? {},
+    workspaceChannels: overrides.workspaceChannels ?? {},
+    scheduleChannels: overrides.scheduleChannels ?? {},
   }
 }
 
-function makeSession(id = 'session-1234567890', origin?: 'subagent'): Session {
+function makeSession(
+  id = 'session-1234567890',
+  origin?: 'subagent',
+  extra: { cwd?: string; parentSession?: SessionId } = {},
+): Session {
   return {
     id: SessionId(id),
     header: {
@@ -57,6 +74,8 @@ function makeSession(id = 'session-1234567890', origin?: 'subagent'): Session {
       createdAt: 1,
       isSeeded: false,
       ...(origin === undefined ? {} : { origin }),
+      ...(extra.cwd === undefined ? {} : { cwd: extra.cwd }),
+      ...(extra.parentSession === undefined ? {} : { parentSession: extra.parentSession }),
     },
   } as Session
 }
@@ -404,5 +423,128 @@ describe('CustomerNotificationsService', () => {
       serverUrl: 'https://good.example.test',
       deviceKey: 'k',
     })).toEqual({ ok: false, reason: 'unavailable' })
+  })
+
+  it('enforces per-workspace and per-automation-task push rules across turns, approvals, and subagents', async () => {
+    const root = new Context()
+    const { calls, fetchMock } = createMockFetch()
+    const sessionMutedWs = makeSession('sess-ws-muted', undefined, { cwd: '/repo/muted' })
+    const sessionOpenWs = makeSession('sess-ws-open', undefined, { cwd: '/repo/open' })
+    const subagentOfOpen = makeSession('sess-sub-open', 'subagent', { parentSession: sessionOpenWs.id })
+
+    root.provide('sessions', {
+      get: (id: SessionId) => {
+        if (id === sessionMutedWs.id) return sessionMutedWs
+        if (id === sessionOpenWs.id) return sessionOpenWs
+        if (id === subagentOfOpen.id) return subagentOfOpen
+        return undefined
+      },
+    } as never)
+
+    root.provide('workspaceRegistry', {
+      list: () => [
+        { id: 'ws-muted', path: '/repo/muted', title: 'Muted Repo', sessionIds: [sessionMutedWs.id] },
+        { id: 'ws-open', path: '/repo/open', title: 'Open Repo', sessionIds: [sessionOpenWs.id] },
+      ],
+    } as never)
+
+    const config = makeConfig({
+      channels: {
+        barkPersonal: {
+          ...DEFAULT_NOTIFICATION_CHANNEL,
+          enabled: true,
+          name: 'Personal',
+          serverUrl: 'https://personal.example.test',
+          deviceKey: 'key-personal',
+        },
+        barkWork: {
+          ...DEFAULT_NOTIFICATION_CHANNEL,
+          enabled: true,
+          name: 'Work',
+          serverUrl: 'https://work.example.test',
+          deviceKey: 'key-work',
+        },
+      },
+      workspaces: { 'ws-muted': 'disabled' },
+      schedules: {
+        'sched-muted': 'disabled',
+        'sched-forced': 'enabled',
+      },
+      workspaceChannels: {
+        'ws-open': ['barkPersonal'],
+      },
+      scheduleChannels: {
+        'sched-forced': ['barkWork'],
+      },
+    })
+    const { mounted } = await mountService(root, config, fetchMock)
+
+    const emitScheduleTurn = (session: Session, turn: number, scheduleId: string, emitSubagentApproval = false): void => {
+      root.emit('session/event', session, {
+        type: 'turn/start', seq: 0 as never, time: 1, data: { turn },
+      } as SessionEvent)
+      root.emit('session/event', session, {
+        type: 'user/message',
+        seq: 1 as never,
+        time: 2,
+        data: {
+          role: 'user',
+          content: [{
+            type: 'text',
+            text: `[SCHEDULE REMINDER]\ninfo\nschedule_id_json: ${JSON.stringify(scheduleId)}\noccurrence_at: 2026-12-07T00:00:00.000Z`,
+          }],
+          source: { kind: 'schedule' },
+        },
+      } as never)
+      root.emit('session/event', session, {
+        type: 'step/start', seq: 2 as never, time: 3, data: { turn, step: 1 },
+      } as SessionEvent)
+      if (emitSubagentApproval) {
+        void root.waterfall('approval/request', {
+          agent: makeAgent(subagentOfOpen),
+          toolName: 'bash',
+          toolCallId: 'call-sub',
+          input: {},
+          riskLevel: 'high',
+          reason: 'run command',
+        } as never, async () => ({ decision: 'approve' as const }))
+      }
+      root.emit('session/event', session, {
+        type: 'turn/end', seq: 3 as never, time: 4, data: { turn, reason: { kind: 'completed' } },
+      } as SessionEvent)
+    }
+
+    // 1. Ordinary turn in muted workspace -> suppressed
+    root.emit('session/event', sessionMutedWs, { type: 'turn/start', seq: 0 as never, time: 1, data: { turn: 1 } } as SessionEvent)
+    root.emit('session/event', sessionMutedWs, { type: 'step/start', seq: 1 as never, time: 2, data: { turn: 1, step: 1 } } as SessionEvent)
+    root.emit('session/event', sessionMutedWs, { type: 'turn/end', seq: 2 as never, time: 3, data: { turn: 1, reason: { kind: 'completed' } } } as SessionEvent)
+
+    // 2. Automation task inheriting muted workspace -> suppressed
+    emitScheduleTurn(sessionMutedWs, 2, 'sched-inherit')
+
+    // 3. Automation task explicitly disabled in open workspace (including subagent approval mid-turn) -> suppressed
+    emitScheduleTurn(sessionOpenWs, 1, 'sched-muted', true)
+
+    await mounted.flush()
+    expect(calls).toHaveLength(0)
+
+    // 4. Subsequent normal human turn in the same open workspace session -> pushes!
+    root.emit('session/event', sessionOpenWs, { type: 'turn/start', seq: 4 as never, time: 5, data: { turn: 2 } } as SessionEvent)
+    root.emit('session/event', sessionOpenWs, {
+      type: 'user/message', seq: 5 as never, time: 6, data: { role: 'user', content: 'manual followup', source: { kind: 'human' } },
+    } as never)
+    root.emit('session/event', sessionOpenWs, { type: 'step/start', seq: 6 as never, time: 7, data: { turn: 2, step: 1 } } as SessionEvent)
+    root.emit('session/event', sessionOpenWs, { type: 'turn/end', seq: 7 as never, time: 8, data: { turn: 2, reason: { kind: 'completed' } } } as SessionEvent)
+
+    // 5. Automation task explicitly enabled inside muted workspace -> overrides muted workspace and pushes!
+    emitScheduleTurn(sessionMutedWs, 3, 'sched-forced')
+
+    await mounted.flush()
+    expect(calls).toHaveLength(2)
+    expect(calls.map(c => c.body.title)).toEqual(['DSH：任务已完成', 'DSH：任务已完成'])
+    // Open workspace turn routed only to barkPersonal; forced schedule routed only to barkWork
+    expect(calls.map(c => c.body.device_key)).toEqual(['key-personal', 'key-work'])
+
+    await root.fiber.dispose()
   })
 })

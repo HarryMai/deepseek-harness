@@ -16,11 +16,20 @@ import {
   classifyUserQuestionRequest,
   cloneNotificationSettings,
   compactLabel,
+  extractScheduleIdsFromMessage,
   isValidHttpUrl,
+  listActiveValidChannels,
   normalizeNotificationSettings,
   parseTestChannelPayload,
   passiveInterruptionReason,
+  pruneChannelFromScopes,
   resolveBarkPushEndpoint,
+  resolveEffectiveScheduleState,
+  resolveNotificationTargetChannels,
+  resolveScheduleNotificationEnabled,
+  resolveWorkspaceNotificationEnabled,
+  withScopeChannels,
+  withScopeOverride,
   type NotificationChannelSettings,
   type PushFetch,
 } from '../src/index.ts'
@@ -326,5 +335,124 @@ describe('BarkPushAdapter and PushProviderRegistry', () => {
     })).toThrow(/non-empty/)
     dispose()
     expect(registry.get('bark')).toBeUndefined()
+  })
+
+  it('evaluates global, workspace, and automation-task precedence and extracts schedule ids from reminder messages', () => {
+    const baseSettings = normalizeNotificationSettings({
+      enabled: true,
+      workspaces: { 'ws-muted': 'disabled', 'ws-ok': 'inherit' },
+      schedules: { 'sched-muted': 'disabled', 'sched-forced': 'enabled', 'sched-default': 'inherit' },
+    })
+    // 'inherit' entries are stripped during normalization
+    expect(baseSettings.workspaces).toEqual({ 'ws-muted': 'disabled' })
+    expect(baseSettings.schedules).toEqual({ 'sched-muted': 'disabled', 'sched-forced': 'enabled' })
+    expect(withScopeOverride(baseSettings.workspaces, 'ws-muted', 'inherit')).toEqual({})
+    expect(withScopeOverride(baseSettings.schedules, 'sched-new', 'disabled')).toEqual({
+      'sched-muted': 'disabled',
+      'sched-forced': 'enabled',
+      'sched-new': 'disabled',
+    })
+
+    // Workspace-level resolution
+    expect(resolveWorkspaceNotificationEnabled(baseSettings, 'ws-ok')).toBe(true)
+    expect(resolveWorkspaceNotificationEnabled(baseSettings, 'ws-muted')).toBe(false)
+    expect(resolveWorkspaceNotificationEnabled(baseSettings, undefined)).toBe(true)
+    expect(resolveWorkspaceNotificationEnabled({ ...baseSettings, enabled: false }, 'ws-ok')).toBe(false)
+
+    // Automation task precedence over workspace
+    expect(resolveEffectiveScheduleState(baseSettings, 'sched-muted', 'ws-ok')).toBe('disabled-by-schedule')
+    expect(resolveEffectiveScheduleState(baseSettings, 'sched-forced', 'ws-muted')).toBe('enabled')
+    expect(resolveEffectiveScheduleState(baseSettings, 'sched-default', 'ws-muted')).toBe('disabled-by-workspace')
+    expect(resolveEffectiveScheduleState(baseSettings, 'sched-default', 'ws-ok')).toBe('enabled')
+    expect(resolveEffectiveScheduleState({ ...baseSettings, enabled: false }, 'sched-forced', 'ws-ok')).toBe('global-disabled')
+
+    // Turn-level resolution (ordinary turn, single schedule, batched schedules)
+    expect(resolveScheduleNotificationEnabled(baseSettings, [], 'ws-muted')).toBe(false)
+    expect(resolveScheduleNotificationEnabled(baseSettings, [], 'ws-ok')).toBe(true)
+    expect(resolveScheduleNotificationEnabled(baseSettings, ['sched-muted'], 'ws-ok')).toBe(false)
+    expect(resolveScheduleNotificationEnabled(baseSettings, ['sched-forced'], 'ws-muted')).toBe(true)
+    expect(resolveScheduleNotificationEnabled(baseSettings, ['sched-muted', 'sched-default'], 'ws-ok')).toBe(true)
+    expect(resolveScheduleNotificationEnabled(baseSettings, ['sched-muted', 'sched-default'], 'ws-muted')).toBe(false)
+
+    // Reminder framing extraction
+    expect(extractScheduleIdsFromMessage({
+      role: 'user',
+      content: [{
+        type: 'text',
+        text: [
+          '[SCHEDULE REMINDER]',
+          'Scheduled reminder delivered by host.',
+          'schedule_id_json: "sched-single-1"',
+          'occurrence_at: 2026-12-07T00:00:00.000Z',
+          'reminder_prompt_json: "check status"',
+        ].join('\n'),
+      }],
+      source: { kind: 'schedule' } as never,
+    } as never)).toEqual(['sched-single-1'])
+
+    expect(extractScheduleIdsFromMessage({
+      role: 'user',
+      content: [
+        '[SCHEDULE REMINDER BATCH]',
+        'Scheduled reminders delivered by host.',
+        'reminders_json: [{"schedule_id":"sched-a"},{"schedule_id":"sched-b"},{"schedule_id":"sched-a"}]',
+      ].join('\n'),
+      source: { kind: 'schedule' } as never,
+    } as never)).toEqual(['sched-a', 'sched-b'])
+
+    // Ordinary human message and non-reminder schedule notice yield []
+    expect(extractScheduleIdsFromMessage({
+      role: 'user',
+      content: '[SCHEDULE REMINDER]\nschedule_id_json: "spoofed"',
+      source: { kind: 'human' },
+    } as never)).toEqual([])
+    expect(extractScheduleIdsFromMessage({
+      role: 'user',
+      content: '[SCHEDULE NOTICE]\nTask updated',
+      source: { kind: 'schedule' } as never,
+    } as never)).toEqual([])
+
+    // Per-workspace and per-automation-task channel routing + pruning
+    const channelSettings = normalizeNotificationSettings({
+      enabled: true,
+      channels: {
+        c1: barkChannel({ enabled: true, name: 'iPhone', deviceKey: 'k1' }),
+        c2: barkChannel({ enabled: true, name: 'Work', deviceKey: 'k2' }),
+        c3: barkChannel({ enabled: false, name: 'Off', deviceKey: 'k3' }),
+        c4: barkChannel({ enabled: true, name: 'Broken', deviceKey: '' }),
+      },
+      workspaces: { 'ws-muted': 'disabled' },
+      schedules: { 'sched-forced': 'enabled', 'sched-custom': 'enabled', 'sched-muted': 'disabled' },
+      workspaceChannels: { 'ws-open': ['c1'] },
+      scheduleChannels: { 'sched-custom': ['c2'], 'sched-forced': ['c2'], 'sched-default': ['c2'] },
+    })
+    const activeChannels = listActiveValidChannels(channelSettings.channels)
+    expect(activeChannels.map(entry => entry.id)).toEqual(['c1', 'c2'])
+
+    const activeIds = activeChannels.map(entry => entry.id)
+    // Workspace subset restricts ordinary turns
+    expect(resolveNotificationTargetChannels(channelSettings, [], 'ws-open', activeIds)).toEqual(['c1'])
+    expect(resolveNotificationTargetChannels(channelSettings, [], 'ws-other', activeIds)).toEqual(['c1', 'c2'])
+    expect(resolveNotificationTargetChannels(channelSettings, [], 'ws-muted', activeIds)).toEqual([])
+    // 'inherit' always follows the project's channel setting (ignores any stale scheduleChannels entry)
+    expect(resolveNotificationTargetChannels(channelSettings, ['sched-default'], 'ws-open', activeIds)).toEqual(['c1'])
+    // 'enabled' uses scheduleChannels when set, or all active channels when unset
+    expect(resolveNotificationTargetChannels(channelSettings, ['sched-custom'], 'ws-open', activeIds)).toEqual(['c2'])
+    expect(resolveNotificationTargetChannels(channelSettings, ['sched-forced'], 'ws-muted', activeIds)).toEqual(['c2'])
+    expect(resolveNotificationTargetChannels(
+      { ...channelSettings, scheduleChannels: {} },
+      ['sched-forced'],
+      'ws-open',
+      activeIds,
+    )).toEqual(['c1', 'c2'])
+    expect(resolveNotificationTargetChannels(channelSettings, ['sched-muted'], 'ws-open', activeIds)).toEqual([])
+    // Batched turns union target channels across enabled tasks
+    expect(resolveNotificationTargetChannels(channelSettings, ['sched-default', 'sched-custom'], 'ws-open', activeIds))
+      .toEqual(['c1', 'c2'])
+
+    expect(withScopeChannels(channelSettings.workspaceChannels, 'ws-open', undefined)).toEqual({})
+    expect(pruneChannelFromScopes({ 'ws-open': ['c1'], 'ws-both': ['c1', 'c2'] }, 'c1')).toEqual({
+      'ws-both': ['c2'],
+    })
   })
 })

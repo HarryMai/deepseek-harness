@@ -8,7 +8,15 @@ import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { apply as settingsApply, inject as settingsInject } from '@deepseek-ai/dsh-client-ui-settings/client'
-import { apply, inject, NotificationsSettingsSection, type NotificationsSettingsSectionInjected } from '../src/client/index.ts'
+import type { MenuContribution } from '@deepseek-ai/dsh-client-ui-context-menu/client'
+import {
+  apply,
+  inject,
+  NotificationsSettingsSection,
+  ScheduleNotificationBadge,
+  ScheduleNotificationControl,
+  type NotificationsSettingsSectionInjected,
+} from '../src/client/index.ts'
 import { DEFAULT_NOTIFICATION_SETTINGS, NOTIFICATIONS_RPC_CHANNEL, NOTIFICATIONS_SETTINGS_NAMESPACE, NOTIFICATIONS_TEST_ENDPOINT } from '../src/types.ts'
 
 const SETTINGS_SCHEMA = Schema.object({
@@ -29,6 +37,10 @@ const SETTINGS_SCHEMA = Schema.object({
     sound: Schema.string().default(''),
     level: Schema.union(['', 'active', 'timeSensitive', 'passive']).default(''),
   })).default({}),
+  workspaces: Schema.dict(Schema.union(['inherit', 'enabled', 'disabled']).default('inherit')).default({}),
+  schedules: Schema.dict(Schema.union(['inherit', 'enabled', 'disabled']).default('inherit')).default({}),
+  workspaceChannels: Schema.dict(Schema.array(Schema.string())).default({}),
+  scheduleChannels: Schema.dict(Schema.array(Schema.string())).default({}),
 })
 
 async function bench(options: { isLoopback?: boolean; rpcCall?: ReturnType<typeof vi.fn> } = {}) {
@@ -73,7 +85,13 @@ async function bench(options: { isLoopback?: boolean; rpcCall?: ReturnType<typeo
 function declareCustomConfigRoot(slots: SlotRegistry): () => void {
   return slots.register({
     name: 'root',
-    children: { 'settings.custom-config.item': { kind: 'list', scope: 'root' } },
+    children: {
+      'settings.custom-config.item': { kind: 'list', scope: 'root' },
+      'contextMenu.icon': { kind: 'keyed', scope: 'root', inline: true },
+      'schedule.manager.detail.extra': { kind: 'list', scope: 'root' },
+      'schedule.tab.detail.extra': { kind: 'list', scope: 'root' },
+      'schedule.manager.row.badge': { kind: 'list', scope: 'root', inline: true },
+    },
   } as never, () => null)
 }
 
@@ -169,5 +187,44 @@ describe('ui-settings-notifications client apply', () => {
       })
     })
     await failed.ctx.fiber.dispose()
+  })
+
+  it('registers workspace context menu toggle and automation task slots when host surfaces exist', async () => {
+    const { ctx, slots } = await bench()
+    declareCustomConfigRoot(slots)
+
+    const registeredMenus: MenuContribution<'workspace'>[] = []
+    const menuNotify = vi.fn()
+    ctx.provide('contextMenus', {
+      register: (contribution: MenuContribution<'workspace'>) => {
+        registeredMenus.push(contribution)
+        return () => {}
+      },
+      notify: menuNotify,
+    } as never)
+
+    await ctx.plugin({ inject: [...inject], apply }).await()
+
+    expect(slots.entries('schedule.manager.detail.extra')[0]?.component).toBe(ScheduleNotificationControl)
+    expect(slots.entries('schedule.tab.detail.extra')[0]?.component).toBe(ScheduleNotificationControl)
+    expect(slots.entries('schedule.manager.row.badge')[0]?.component).toBe(ScheduleNotificationBadge)
+
+    const face = readInjectedFace(slots)
+    await vi.waitFor(() => {
+      expect(face.hooks.notificationSettings.getSnapshot().status).toBe('ready')
+    })
+
+    // Workspace menu resolves toggle action
+    expect(registeredMenus).toHaveLength(1)
+    const menu = registeredMenus[0]!
+    expect(menu.target).toBe('workspace')
+    const actions = await menu.resolve(
+      { workspaceId: 'ws-1' as never, path: '/repo/app', displayTitle: 'App' },
+      new AbortController().signal,
+    )
+    expect(actions).toHaveLength(1)
+    expect(actions[0]?.label).toBe('关闭此项目消息推送')
+
+    await ctx.fiber.dispose()
   })
 })

@@ -27,9 +27,9 @@ Use this dual-face package to configure mobile push channels inside **Settings -
 
 Open **Settings -> Custom Configuration**, switch to **Mobile notifications**, add a push channel, fill in the Bark server URL and Device Key, test delivery if desired, enable the channel and master switch, and select **Save**.
 
-### Configure channels and triggers
+### Configure channels, triggers, and scope rules
 
-The panel separates the master switch, the four task lifecycle trigger switches (approval required, manual action required, non-user passive interruption, and task completed), and the list of push channels. Every newly added channel starts disabled so partial drafts never dispatch notifications. **Send test** exercises a loopback-only Host RPC endpoint against the staged fields without saving or enabling the channel.
+The panel separates the master switch, the four task lifecycle trigger switches (approval required, manual action required, non-user passive interruption, and task completed), the list of push channels, and per-project / per-automation-task override rules (including optional per-scope active channel selection). Every newly added channel starts disabled so partial drafts never dispatch notifications. **Send test** exercises a loopback-only Host RPC endpoint against the staged fields without saving or enabling the channel. Projects can also be muted or re-enabled directly from the sidebar workspace context menu, and each automation task exposes a three-state selector (`Follow project setting`, `Always notify`, `Do not notify`) plus an active-channel picker inside its Rules detail panel.
 
 -----
 
@@ -39,7 +39,7 @@ The panel separates the master switch, the four task lifecycle trigger switches 
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The Host half (`CustomerNotificationsService`) registers a live volatile Cordis configuration under the `customer-notifications` namespace, observes `approval/request` and `user-questions/request` waterfalls non-blockingly while always delegating via `next()`, and observes `session/event` (`turn/start`, `step/start`, `turn/end`) for top-level sessions while ignoring subagent sessions, explicit user cancellations, `disposed`/`forked` turns, empty no-op turns, and turns with queued follow-up work. The Client half registers into the `settings.custom-config.item` slot provided by `@deepseek-ai/dsh-client-ui-settings-mcp`.
+The Host half (`CustomerNotificationsService`) registers a live volatile Cordis configuration under the `customer-notifications` namespace (including `workspaces` and `schedules` override maps), observes `approval/request` and `user-questions/request` waterfalls non-blockingly while always delegating via `next()`, and observes `session/event` (`turn/start`, `user/message`, `step/start`, `turn/end`) to enforce Global -> Automation Task -> Project precedence while ignoring subagent completions, explicit user cancellations, `disposed`/`forked` turns, empty no-op turns, and turns with queued follow-up work. The Client half registers into `settings.custom-config.item`, the `workspace` context-menu target, and the `ui-schedule` detail/badge extension slots.
 
 </details>
 

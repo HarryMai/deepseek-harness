@@ -213,3 +213,91 @@
   color: var(--dsw-alias-state-warn-primary);
   font-size: 0.875rem;
 }
+
+.scopeSubgroup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.scopeSubheading {
+  margin: 4px 0 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.scopeList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.scopeRow {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-base);
+}
+
+.scopeRowMain {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.scopeMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.scopeName {
+  color: var(--dsw-alias-label-primary);
+  font-size: 0.875rem;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scopeDetail {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 0.75rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scopeToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dsw-alias-label-primary);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.scopeSelect {
+  min-width: 144px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: 6px;
+  padding: 6px 8px;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-base);
+  font: inherit;
+  font-size: 0.8125rem;
+}
+
+.scopeToggle input:disabled,
+.scopeSelect:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}

@@ -72,6 +72,39 @@ export type NotificationSettingsKey =
   | 'discard'
   | 'unsaved'
   | 'saveFailed'
+  | 'workspaceMenuEnable'
+  | 'workspaceMenuDisable'
+  | 'workspaceToastEnabled'
+  | 'workspaceToastEnabledGlobalOff'
+  | 'workspaceToastDisabled'
+  | 'workspaceToastFailed'
+  | 'scheduleControlLabel'
+  | 'scheduleModeInherit'
+  | 'scheduleModeEnabled'
+  | 'scheduleModeDisabled'
+  | 'scheduleEffectiveGlobalOff'
+  | 'scheduleEffectiveEnabled'
+  | 'scheduleEffectiveMutedTask'
+  | 'scheduleEffectiveMutedWorkspace'
+  | 'scheduleSaving'
+  | 'scheduleSaveFailed'
+  | 'scheduleBadgeMuted'
+  | 'scheduleBadgeForcedOn'
+  | 'scopesHeading'
+  | 'scopesHint'
+  | 'workspacesSubheading'
+  | 'workspacesEmpty'
+  | 'workspaceEnabled'
+  | 'workspaceMuted'
+  | 'schedulesSubheading'
+  | 'schedulesEmpty'
+  | 'schedulesUnavailable'
+  | 'schedulesLoading'
+  | 'schedulesError'
+  | 'scopeChannelsLabel'
+  | 'scopeChannelsAll'
+  | 'scopeChannelsNoneActive'
+  | 'scopeChannelsInactiveSelection'
 
 /** English copy (sentence case). */
 export const en: Record<NotificationSettingsKey, string> = {
@@ -145,6 +178,39 @@ export const en: Record<NotificationSettingsKey, string> = {
   discard: 'Discard',
   unsaved: 'Unsaved changes',
   saveFailed: 'The application did not accept these changes. They remain here for you to correct.',
+  workspaceMenuEnable: 'Enable mobile notifications',
+  workspaceMenuDisable: 'Mute mobile notifications',
+  workspaceToastEnabled: 'Enabled mobile notifications for {name}.',
+  workspaceToastEnabledGlobalOff: 'Enabled mobile notifications for {name}. Turn on the global switch in Settings to send alerts.',
+  workspaceToastDisabled: 'Muted mobile notifications for {name}.',
+  workspaceToastFailed: 'Could not update mobile notification settings for {name}.',
+  scheduleControlLabel: 'Mobile push',
+  scheduleModeInherit: 'Follow project setting',
+  scheduleModeEnabled: 'Always notify',
+  scheduleModeDisabled: 'Do not notify',
+  scheduleEffectiveGlobalOff: 'Global push switch is currently off.',
+  scheduleEffectiveEnabled: 'Active: alerts will be sent for this task.',
+  scheduleEffectiveMutedTask: 'Active: notifications are muted for this task.',
+  scheduleEffectiveMutedWorkspace: 'Active: muted by the project notification setting.',
+  scheduleSaving: 'Saving push setting…',
+  scheduleSaveFailed: 'Could not save push setting. Try again.',
+  scheduleBadgeMuted: 'Push muted',
+  scheduleBadgeForcedOn: 'Push enabled',
+  scopesHeading: 'Project and automation rules',
+  scopesHint: 'Fine-tune push notifications per project and per automation task. Automation task rules override their project setting.',
+  workspacesSubheading: 'Projects',
+  workspacesEmpty: 'No projects are registered yet.',
+  workspaceEnabled: 'Notify',
+  workspaceMuted: 'Muted',
+  schedulesSubheading: 'Automation tasks',
+  schedulesEmpty: 'No automation tasks yet.',
+  schedulesUnavailable: 'Automation task list is unavailable in this environment.',
+  schedulesLoading: 'Loading automation tasks…',
+  schedulesError: 'Could not load automation tasks.',
+  scopeChannelsLabel: 'Push channels',
+  scopeChannelsAll: 'All active channels',
+  scopeChannelsNoneActive: 'No active push channels yet. Add and enable a valid channel first.',
+  scopeChannelsInactiveSelection: 'Selected channel is currently inactive. Choose an active channel or re-enable it.',
 }
 
 /** Simplified Chinese copy. */
@@ -219,4 +285,37 @@ export const zh: Record<NotificationSettingsKey, string> = {
   discard: '放弃修改',
   unsaved: '未保存的修改',
   saveFailed: '应用未接受这些修改，内容仍保留在这里供你修正。',
+  workspaceMenuEnable: '开启此项目消息推送',
+  workspaceMenuDisable: '关闭此项目消息推送',
+  workspaceToastEnabled: '已开启「{name}」的消息推送。',
+  workspaceToastEnabledGlobalOff: '已为「{name}」开启推送（请同时在设置中开启全局推送总开关）。',
+  workspaceToastDisabled: '已关闭「{name}」的消息推送。',
+  workspaceToastFailed: '更新「{name}」的消息推送设置失败。',
+  scheduleControlLabel: '消息推送',
+  scheduleModeInherit: '跟随项目设置',
+  scheduleModeEnabled: '开启推送',
+  scheduleModeDisabled: '关闭推送',
+  scheduleEffectiveGlobalOff: '全局推送总开关未开启。',
+  scheduleEffectiveEnabled: '当前生效：此自动化任务将推送通知。',
+  scheduleEffectiveMutedTask: '当前生效：已关闭此自动化任务推送。',
+  scheduleEffectiveMutedWorkspace: '当前生效：所属项目已关闭推送。',
+  scheduleSaving: '正在保存推送设置…',
+  scheduleSaveFailed: '保存推送设置失败，请重试。',
+  scheduleBadgeMuted: '推送已关闭',
+  scheduleBadgeForcedOn: '推送已开启',
+  scopesHeading: '精准推送范围（项目与自动化任务）',
+  scopesHint: '按项目与自动化任务精细控制是否推送；自动化任务单独设置的规则优先级高于所属项目。',
+  workspacesSubheading: '按项目控制',
+  workspacesEmpty: '当前暂无已添加的项目。',
+  workspaceEnabled: '允许推送',
+  workspaceMuted: '已关闭推送',
+  schedulesSubheading: '按自动化任务控制',
+  schedulesEmpty: '当前暂无自动化任务。',
+  schedulesUnavailable: '当前环境无法读取自动化任务列表。',
+  schedulesLoading: '正在加载自动化任务…',
+  schedulesError: '无法加载自动化任务列表。',
+  scopeChannelsLabel: '推送通道',
+  scopeChannelsAll: '全部生效通道',
+  scopeChannelsNoneActive: '暂无已配置且生效的通道，请先在上方添加并启用通道。',
+  scopeChannelsInactiveSelection: '已选通道当前未生效，请重新选择或先启用对应通道。',
 }

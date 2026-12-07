@@ -421,6 +421,10 @@
           passiveInterruption: true
           taskCompleted: true
         channels: {}
+        workspaces: {}
+        schedules: {}
+        workspaceChannels: {}
+        scheduleChannels: {}
 
     # Connector account sections on the Plugins page; CLI app plugins and MCP
     # connectors register their accounts with `ctx.connectorAccounts`.

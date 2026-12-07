@@ -27,6 +27,12 @@
       "path": "../../core/agent"
     },
     {
+      "path": "../../llm/llm"
+    },
+    {
+      "path": "../../workspace/workspace"
+    },
+    {
       "path": "../../interaction/user-approval"
     },
     {

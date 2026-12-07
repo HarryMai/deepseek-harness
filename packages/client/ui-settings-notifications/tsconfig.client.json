@@ -11,6 +11,10 @@
     "src/client/index.ts",
     "src/client/locales.ts",
     "src/client/settings.ts",
+    "src/client/schedule-catalog.ts",
+    "src/client/NotificationIcons.tsx",
+    "src/client/ScopeChannelPicker.tsx",
+    "src/client/ScheduleNotificationControl.tsx",
     "src/client/NotificationsSettingsSection.tsx"
   ],
   "references": [
@@ -30,6 +34,15 @@
       "path": "../ui-renderer"
     },
     {
+      "path": "../ui-context-menu"
+    },
+    {
+      "path": "../ui-workspace/tsconfig.client.json"
+    },
+    {
+      "path": "../ui-schedule"
+    },
+    {
       "path": "../ui-settings/tsconfig.client.json"
     },
     {
@@ -39,7 +52,16 @@
       "path": "../locale/tsconfig.client.json"
     },
     {
+      "path": "../../api/remote-access/tsconfig.client.json"
+    },
+    {
       "path": "../../api/remotes/tsconfig.client.json"
+    },
+    {
+      "path": "../../api/workspace-controller/tsconfig.client.json"
+    },
+    {
+      "path": "../../schedule/schedule"
     }
   ]
 }

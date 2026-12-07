@@ -14,12 +14,20 @@ import {
   cloneNotificationChannel,
   cloneNotificationSettings,
   normalizeNotificationSettings,
+  pruneChannelFromScopes,
+  withScopeChannels,
+  withScopeOverride,
   type NotificationChannelSettings,
   type NotificationEventKind,
+  type NotificationScopeMode,
   type NotificationSettings,
   type PushDeliveryFailureReason,
   type PushDeliveryResult,
 } from '../types.ts'
+import {
+  createUnavailableScheduleCatalogStore,
+  type ScheduleCatalogMirrorState,
+} from './schedule-catalog.ts'
 
 /** Transient state of a one-shot test notification for one staged channel. */
 export type ChannelTestState =
@@ -53,9 +61,10 @@ export interface NotificationSettingsState {
 
 /** Slot-injected controller actions and snapshot store. */
 export interface NotificationSettingsFace {
-  /** Snapshot hooks bound by the UI renderer (`useNotificationSettings`). */
+  /** Snapshot hooks bound by the UI renderer (`useNotificationSettings`, `useScheduleCatalog`). */
   readonly hooks: {
     readonly notificationSettings: SnapshotStore<NotificationSettingsState>
+    readonly scheduleCatalog: SnapshotStore<ScheduleCatalogMirrorState>
   }
   /** Toggle the master notification switch. */
   readonly setEnabled: (enabled: boolean) => void
@@ -67,6 +76,14 @@ export interface NotificationSettingsFace {
   readonly removeChannel: (id: string) => void
   /** Patch editable fields on one staged channel. */
   readonly editChannel: (id: string, patch: Partial<NotificationChannelSettings>) => void
+  /** Stage a per-workspace push override inside the Settings panel draft. */
+  readonly setWorkspaceMode: (workspaceId: string, mode: NotificationScopeMode) => void
+  /** Stage a per-workspace selected channel-id subset (`undefined` restores all active channels). */
+  readonly setWorkspaceChannels: (workspaceId: string, channelIds: readonly string[] | undefined) => void
+  /** Stage a per-automation-task push override inside the Settings panel draft. */
+  readonly setScheduleMode: (scheduleId: string, mode: NotificationScopeMode) => void
+  /** Stage a per-automation-task selected channel-id subset (`undefined` inherits workspace / all active). */
+  readonly setScheduleChannels: (scheduleId: string, channelIds: readonly string[] | undefined) => void
   /** Send a one-shot test notification using the current staged channel fields. */
   readonly testChannel: (id: string) => void
   /** Persist all staged notification settings to the Host profile patch. */
@@ -91,8 +108,15 @@ function sameSettings(left: NotificationSettings, right: NotificationSettings): 
 export class NotificationSettingsController {
   /** Reactive UI snapshot store observed by {@link NotificationsSettingsSection}. */
   readonly store: SnapshotStore<NotificationSettingsState>
+  /** Reactive store of committed settings for out-of-settings controls (project menu, automation task detail). */
+  readonly committedStore: SnapshotStore<{
+    readonly status: 'loading' | 'ready' | 'unavailable'
+    readonly writable: boolean
+    readonly settings: NotificationSettings
+  }>
   private readonly form: ConfigForm<NotificationSettings>
   private readonly tester: NotificationPushTester
+  private readonly scheduleCatalog: SnapshotStore<ScheduleCatalogMirrorState>
   private readonly unsubscribe: () => void
   private readonly testControllers = new Map<string, AbortController>()
   private readonly tests = new Map<string, ChannelTestState>()
@@ -106,11 +130,18 @@ export class NotificationSettingsController {
   /**
    * @param form - shared Host configuration form for `customer-notifications`.
    * @param tester - optional loopback test-push transport.
+   * @param scheduleCatalog - optional reactive mirror of retained automation tasks.
    */
-  constructor(form: ConfigForm<NotificationSettings>, tester: NotificationPushTester = unavailablePushTester) {
+  constructor(
+    form: ConfigForm<NotificationSettings>,
+    tester: NotificationPushTester = unavailablePushTester,
+    scheduleCatalog: SnapshotStore<ScheduleCatalogMirrorState> = createUnavailableScheduleCatalogStore(),
+  ) {
     this.form = form
     this.tester = tester
+    this.scheduleCatalog = scheduleCatalog
     this.store = createSnapshotStore(this.project())
+    this.committedStore = createSnapshotStore(this.projectCommitted())
     this.unsubscribe = form.subscribe(() => { this.adopt() })
     this.adopt()
   }
@@ -121,12 +152,19 @@ export class NotificationSettingsController {
    */
   inject(): NotificationSettingsFace {
     return {
-      hooks: { notificationSettings: this.store },
+      hooks: {
+        notificationSettings: this.store,
+        scheduleCatalog: this.scheduleCatalog,
+      },
       setEnabled: (enabled) => { this.setEnabled(enabled) },
       setEventEnabled: (event, enabled) => { this.setEventEnabled(event, enabled) },
       addChannel: () => { this.addChannel() },
       removeChannel: (id) => { this.removeChannel(id) },
       editChannel: (id, patch) => { this.editChannel(id, patch) },
+      setWorkspaceMode: (workspaceId, mode) => { this.setWorkspaceMode(workspaceId, mode) },
+      setWorkspaceChannels: (workspaceId, channelIds) => { this.setWorkspaceChannels(workspaceId, channelIds) },
+      setScheduleMode: (scheduleId, mode) => { this.setScheduleMode(scheduleId, mode) },
+      setScheduleChannels: (scheduleId, channelIds) => { this.setScheduleChannels(scheduleId, channelIds) },
       testChannel: (id) => { void this.testChannel(id) },
       save: () => { void this.save() },
       discard: () => { this.discard() },
@@ -188,7 +226,12 @@ export class NotificationSettingsController {
     if (!Object.hasOwn(this.draft.channels, id)) return
     this.cancelTest(id)
     const { [id]: _removed, ...channels } = this.draft.channels
-    this.draft = { ...this.draft, channels }
+    this.draft = {
+      ...this.draft,
+      channels,
+      workspaceChannels: pruneChannelFromScopes(this.draft.workspaceChannels, id),
+      scheduleChannels: pruneChannelFromScopes(this.draft.scheduleChannels, id),
+    }
     this.changed()
   }
 
@@ -209,6 +252,117 @@ export class NotificationSettingsController {
       },
     }
     this.changed()
+  }
+
+  /**
+   * Stage one workspace push override inside the Settings draft.
+   * @param workspaceId - stable Workspace identifier.
+   * @param mode - desired workspace push override (`'inherit'` restores default).
+   */
+  setWorkspaceMode(workspaceId: string, mode: NotificationScopeMode): void {
+    const next = withScopeOverride(this.draft.workspaces, workspaceId, mode)
+    if (JSON.stringify(next) === JSON.stringify(this.draft.workspaces)) return
+    this.draft = { ...this.draft, workspaces: next }
+    this.changed()
+  }
+
+  /**
+   * Stage one workspace channel-id subset inside the Settings draft.
+   * @param workspaceId - stable Workspace identifier.
+   * @param channelIds - selected channel ids, or `undefined` for all active channels.
+   */
+  setWorkspaceChannels(workspaceId: string, channelIds: readonly string[] | undefined): void {
+    const next = withScopeChannels(this.draft.workspaceChannels, workspaceId, channelIds)
+    if (JSON.stringify(next) === JSON.stringify(this.draft.workspaceChannels)) return
+    this.draft = { ...this.draft, workspaceChannels: next }
+    this.changed()
+  }
+
+  /**
+   * Stage one automation task push override inside the Settings draft.
+   * @param scheduleId - stable Schedule identifier.
+   * @param mode - desired automation task push override (`'inherit'` defers to workspace).
+   */
+  setScheduleMode(scheduleId: string, mode: NotificationScopeMode): void {
+    const next = withScopeOverride(this.draft.schedules, scheduleId, mode)
+    if (JSON.stringify(next) === JSON.stringify(this.draft.schedules)) return
+    this.draft = { ...this.draft, schedules: next }
+    this.changed()
+  }
+
+  /**
+   * Stage one automation task channel-id subset inside the Settings draft.
+   * @param scheduleId - stable Schedule identifier.
+   * @param channelIds - selected channel ids, or `undefined` to follow workspace / all active channels.
+   */
+  setScheduleChannels(scheduleId: string, channelIds: readonly string[] | undefined): void {
+    const next = withScopeChannels(this.draft.scheduleChannels, scheduleId, channelIds)
+    if (JSON.stringify(next) === JSON.stringify(this.draft.scheduleChannels)) return
+    this.draft = { ...this.draft, scheduleChannels: next }
+    this.changed()
+  }
+
+  /**
+   * Immediately persist one workspace push override from an inline surface (such as the sidebar project menu).
+   * @param workspaceId - stable Workspace identifier.
+   * @param mode - desired workspace push override.
+   * @returns true when the Host accepted the write, false otherwise.
+   */
+  async commitWorkspaceMode(workspaceId: string, mode: NotificationScopeMode): Promise<boolean> {
+    const current = this.form.getSnapshot()
+    if (current.status !== 'ready' || !current.writable) return false
+    const committed = normalizeNotificationSettings(current.value)
+    const next = withScopeOverride(committed.workspaces, workspaceId, mode)
+    try {
+      await this.form.set('workspaces', next)
+    } catch (_writeFailed) {
+      // Surface write rejections as false so inline callers can show localized failure feedback.
+      return false
+    }
+    const accepted = normalizeNotificationSettings(this.form.getSnapshot().value)
+    return JSON.stringify(accepted.workspaces) === JSON.stringify(next)
+  }
+
+  /**
+   * Immediately persist one automation task push override from an inline surface (such as task detail).
+   * @param scheduleId - stable Schedule identifier.
+   * @param mode - desired automation task push override.
+   * @returns true when the Host accepted the write, false otherwise.
+   */
+  async commitScheduleMode(scheduleId: string, mode: NotificationScopeMode): Promise<boolean> {
+    const current = this.form.getSnapshot()
+    if (current.status !== 'ready' || !current.writable) return false
+    const committed = normalizeNotificationSettings(current.value)
+    const next = withScopeOverride(committed.schedules, scheduleId, mode)
+    try {
+      await this.form.set('schedules', next)
+    } catch (_writeFailed) {
+      // Surface write rejections as false so inline callers can show localized failure feedback.
+      return false
+    }
+    const accepted = normalizeNotificationSettings(this.form.getSnapshot().value)
+    return JSON.stringify(accepted.schedules) === JSON.stringify(next)
+  }
+
+  /**
+   * Immediately persist one automation task's selected channel-id subset from an inline surface.
+   * @param scheduleId - stable Schedule identifier.
+   * @param channelIds - selected channel ids, or `undefined` to clear the override.
+   * @returns true when the Host accepted the write, false otherwise.
+   */
+  async commitScheduleChannels(scheduleId: string, channelIds: readonly string[] | undefined): Promise<boolean> {
+    const current = this.form.getSnapshot()
+    if (current.status !== 'ready' || !current.writable) return false
+    const committed = normalizeNotificationSettings(current.value)
+    const next = withScopeChannels(committed.scheduleChannels, scheduleId, channelIds)
+    try {
+      await this.form.set('scheduleChannels', next)
+    } catch (_writeFailed) {
+      // Surface write rejections as false so inline callers can show localized failure feedback.
+      return false
+    }
+    const accepted = normalizeNotificationSettings(this.form.getSnapshot().value)
+    return JSON.stringify(accepted.scheduleChannels) === JSON.stringify(next)
   }
 
   /**
@@ -285,11 +439,19 @@ export class NotificationSettingsController {
       if (desired.enabled) {
         await this.form.set('events', desired.events)
         await this.form.set('channels', desired.channels)
+        await this.form.set('workspaces', desired.workspaces)
+        await this.form.set('schedules', desired.schedules)
+        await this.form.set('workspaceChannels', desired.workspaceChannels)
+        await this.form.set('scheduleChannels', desired.scheduleChannels)
         await this.form.set('enabled', true)
       } else {
         await this.form.set('enabled', false)
         await this.form.set('events', desired.events)
         await this.form.set('channels', desired.channels)
+        await this.form.set('workspaces', desired.workspaces)
+        await this.form.set('schedules', desired.schedules)
+        await this.form.set('workspaceChannels', desired.workspaceChannels)
+        await this.form.set('scheduleChannels', desired.scheduleChannels)
       }
     } catch (_saveFailed) {
       // Retain draft edits so the user can fix or retry after a rejected save.
@@ -344,8 +506,22 @@ export class NotificationSettingsController {
     }
   }
 
+  private projectCommitted(): {
+    readonly status: 'loading' | 'ready' | 'unavailable'
+    readonly writable: boolean
+    readonly settings: NotificationSettings
+  } {
+    const snapshot = this.form.getSnapshot()
+    return {
+      status: snapshot.status,
+      writable: snapshot.writable,
+      settings: cloneNotificationSettings(this.committed),
+    }
+  }
+
   private publish(): void {
     this.store.set(this.project())
+    this.committedStore.set(this.projectCommitted())
   }
 
   private cancelTest(id: string): void {

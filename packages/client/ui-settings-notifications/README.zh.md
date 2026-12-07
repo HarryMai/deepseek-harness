@@ -27,9 +27,9 @@ kind: "package-reference"
 
 打开**设置 → 自定义配置**，切换到**消息通知**页签，添加推送通道并填写 Bark 服务地址与 Device Key；可按需点击**测试推送**验证连通性，随后开启通道开关和总开关并点击**保存**。
 
-### 配置推送通道与时机
+### 配置推送通道、时机与范围规则
 
-页面将总开关、四类任务推送时机（需人工提权、需人工操作、任务被动中断、任务已完成）与推送通道列表分区展示。新增通道默认关闭，避免未填写完成的草稿误触发推送。**测试推送**会通过仅限环回地址的 Host RPC 端点向当前暂存字段发送单次测试通知，不会保存草稿或开启通道开关。
+页面将总开关、四类任务推送时机（需人工提权、需人工操作、任务被动中断、任务已完成）、推送通道列表以及按项目/自动化任务的精准推送规则（含按范围选择已生效推送通道）分区展示。新增通道默认关闭，避免未填写完成的草稿误触发推送。**测试推送**会通过仅限环回地址的 Host RPC 端点向当前暂存字段发送单次测试通知，不会保存草稿或开启通道开关。此外，也可直接在左侧项目右键/`...` 菜单中快速开关单个项目的推送，并在自动化任务详情页的规则视图中为每个任务单独选择「跟随项目设置」「开启推送」或「关闭推送」以及目标推送通道。
 
 -----
 
@@ -39,7 +39,7 @@ kind: "package-reference"
 <details>
 <summary>实现细节——点击展开</summary>
 
-Host 侧（`CustomerNotificationsService`）在 `customer-notifications` 命名空间下注册可热更新的 Cordis 配置；以非阻塞方式观察 `approval/request` 与 `user-questions/request` 瀑布流并始终通过 `next()` 向下游委派；监听顶层会话的 `session/event`（`turn/start`、`step/start`、`turn/end`），并跳过子 Agent 会话、用户主动取消、`disposed`/`forked` 结束、空步轮次以及仍有待执行后续消息的轮次。Client 侧将配置面板注册到 `@deepseek-ai/dsh-client-ui-settings-mcp` 提供的 `settings.custom-config.item` 插槽。
+Host 侧（`CustomerNotificationsService`）在 `customer-notifications` 命名空间下注册可热更新的 Cordis 配置（包含 `workspaces` 与 `schedules` 覆盖表）；以非阻塞方式观察 `approval/request` 与 `user-questions/request` 瀑布流并始终通过 `next()` 向下游委派；监听 `session/event`（`turn/start`、`user/message`、`step/start`、`turn/end`）以按「全局 → 自动化任务 → 项目」优先级执行推送过滤，并跳过子 Agent 结束事件、用户主动取消、`disposed`/`forked` 结束、空步轮次以及仍有待执行后续消息的轮次。Client 侧将配置面板注册到 `settings.custom-config.item`、将项目快捷开关注册到 `workspace` 右键菜单，并将任务推送控制注册到 `ui-schedule` 详情与列表徽章插槽。
 
 </details>
 

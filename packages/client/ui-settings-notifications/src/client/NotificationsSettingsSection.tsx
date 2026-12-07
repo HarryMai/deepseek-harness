@@ -4,12 +4,18 @@ import { useState, type ReactNode } from 'react'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   channelIssue,
+  listActiveValidChannels,
+  resolveEffectiveScheduleState,
   type BarkNotificationLevel,
+  type EffectiveNotificationState,
   type NotificationChannelIssue,
   type NotificationEventKind,
+  type NotificationScopeMode,
   type PushProviderType,
 } from '../types.ts'
 import type { ChannelTestState, NotificationSettingsFace } from './settings.ts'
+import { resolveTaskWorkspaceId } from './ScheduleNotificationControl.tsx'
+import { ScopeChannelPicker } from './ScopeChannelPicker.tsx'
 import type { NotificationSettingsKey } from './locales.ts'
 import css from './NotificationsSettingsSection.module.css'
 
@@ -68,6 +74,15 @@ function testMessage(
   }
 }
 
+function effectiveScheduleKey(state: EffectiveNotificationState): NotificationSettingsKey {
+  switch (state) {
+    case 'global-disabled': return 'scheduleEffectiveGlobalOff'
+    case 'enabled': return 'scheduleEffectiveEnabled'
+    case 'disabled-by-schedule': return 'scheduleEffectiveMutedTask'
+    case 'disabled-by-workspace': return 'scheduleEffectiveMutedWorkspace'
+  }
+}
+
 /**
  * Render the mobile push notification configuration panel inside Settings -> Custom Configuration.
  *
@@ -76,6 +91,8 @@ function testMessage(
  */
 export function NotificationsSettingsSection(props: NotificationsSettingsSectionProps): ReactNode {
   const state = props.useNotificationSettings(snapshot => snapshot)
+  const scheduleCatalog = props.useScheduleCatalog(snapshot => snapshot)
+  const workspaces = props.useWorkspaces(snapshot => snapshot.items)
   const { t } = props
   const [revealedKeys, setRevealedKeys] = useState<Record<string, boolean>>({})
 
@@ -84,6 +101,7 @@ export function NotificationsSettingsSection(props: NotificationsSettingsSection
 
   const disabled = !state.writable || state.saving
   const channels = Object.entries(state.settings.channels)
+  const activeChannels = listActiveValidChannels(state.settings.channels)
 
   return (
     <section className={css.section} aria-busy={state.saving}>
@@ -309,6 +327,129 @@ export function NotificationsSettingsSection(props: NotificationsSettingsSection
             </article>
           )
         })}
+      </div>
+
+      <div className={css.panel}>
+        <div className={css.groupHeader}>
+          <h4>{t('scopesHeading')}</h4>
+        </div>
+        <p className={css.groupHint}>{t('scopesHint')}</p>
+
+        <div className={css.scopeSubgroup}>
+          <h5 className={css.scopeSubheading}>{t('workspacesSubheading')}</h5>
+          {workspaces.length === 0 ? (
+            <p className={css.empty}>{t('workspacesEmpty')}</p>
+          ) : (
+            <div className={css.scopeList}>
+              {workspaces.map((workspace) => {
+                const workspaceEnabled = state.settings.workspaces[workspace.workspaceId] !== 'disabled'
+                return (
+                  <div className={css.scopeRow} key={workspace.workspaceId} data-workspace-id={workspace.workspaceId}>
+                    <div className={css.scopeRowMain}>
+                      <div className={css.scopeMeta}>
+                        <span className={css.scopeName}>{workspace.title}</span>
+                        <span className={css.scopeDetail}>{workspace.path}</span>
+                      </div>
+                      <label className={css.scopeToggle}>
+                        <input
+                          type="checkbox"
+                          checked={workspaceEnabled}
+                          disabled={disabled}
+                          onChange={(event) => {
+                            props.setWorkspaceMode(
+                              workspace.workspaceId,
+                              event.currentTarget.checked ? 'inherit' : 'disabled',
+                            )
+                          }}
+                        />
+                        <span>{t(workspaceEnabled ? 'workspaceEnabled' : 'workspaceMuted')}</span>
+                      </label>
+                    </div>
+                    {workspaceEnabled ? (
+                      <ScopeChannelPicker
+                        scopeId={workspace.workspaceId}
+                        label={t('scopeChannelsLabel')}
+                        ariaLabel={`${t('scopeChannelsLabel')}: ${workspace.title}`}
+                        allLabel={t('scopeChannelsAll')}
+                        channelFallbackTitle={t('channelTitle')}
+                        emptyHint={t('scopeChannelsNoneActive')}
+                        inactiveWarning={t('scopeChannelsInactiveSelection')}
+                        activeChannels={activeChannels}
+                        selectedIds={state.settings.workspaceChannels[workspace.workspaceId]}
+                        disabled={disabled}
+                        onChange={props.setWorkspaceChannels}
+                      />
+                    ) : null}
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className={css.scopeSubgroup}>
+          <h5 className={css.scopeSubheading}>{t('schedulesSubheading')}</h5>
+          {scheduleCatalog.status === 'unavailable' ? (
+            <p className={css.empty}>{t('schedulesUnavailable')}</p>
+          ) : scheduleCatalog.status === 'loading' && scheduleCatalog.items.length === 0 ? (
+            <p className={css.empty}>{t('schedulesLoading')}</p>
+          ) : scheduleCatalog.status === 'error' && scheduleCatalog.items.length === 0 ? (
+            <p className={css.empty}>{t('schedulesError')}</p>
+          ) : scheduleCatalog.items.length === 0 ? (
+            <p className={css.empty}>{t('schedulesEmpty')}</p>
+          ) : (
+            <div className={css.scopeList}>
+              {scheduleCatalog.items.map((task) => {
+                const mode: NotificationScopeMode = state.settings.schedules[task.id] ?? 'inherit'
+                const workspaceId = resolveTaskWorkspaceId(
+                  workspaces,
+                  task.target.kind === 'session' ? undefined : task.target.create.cwd,
+                  task.target.kind === 'session' ? task.target.sessionId : undefined,
+                )
+                const effective = resolveEffectiveScheduleState(state.settings, task.id, workspaceId, mode)
+                const canPickChannels = mode === 'enabled'
+                return (
+                  <div className={css.scopeRow} key={task.id} data-schedule-id={task.id}>
+                    <div className={css.scopeRowMain}>
+                      <div className={css.scopeMeta}>
+                        <span className={css.scopeName}>{task.title}</span>
+                        <span className={css.scopeDetail}>{t(effectiveScheduleKey(effective))}</span>
+                      </div>
+                      <select
+                        className={css.scopeSelect}
+                        aria-label={`${t('scheduleControlLabel')}: ${task.title}`}
+                        value={mode}
+                        disabled={disabled}
+                        onChange={(event) => {
+                          props.setScheduleMode(task.id, event.currentTarget.value as NotificationScopeMode)
+                        }}
+                      >
+                        <option value="inherit">{t('scheduleModeInherit')}</option>
+                        <option value="enabled">{t('scheduleModeEnabled')}</option>
+                        <option value="disabled">{t('scheduleModeDisabled')}</option>
+                      </select>
+                    </div>
+                    {canPickChannels ? (
+                      <ScopeChannelPicker
+                        scopeId={task.id}
+                        label={t('scopeChannelsLabel')}
+                        ariaLabel={`${t('scopeChannelsLabel')}: ${task.title}`}
+                        allLabel={t('scopeChannelsAll')}
+                        channelFallbackTitle={t('channelTitle')}
+                        emptyHint={t('scopeChannelsNoneActive')}
+                        inactiveWarning={t('scopeChannelsInactiveSelection')}
+                        activeChannels={activeChannels}
+                        selectedIds={state.settings.scheduleChannels[task.id]}
+                        disabled={disabled}
+                        onChange={props.setScheduleChannels}
+                      />
+                    ) : null}
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
       </div>
 
       <footer className={css.footer}>

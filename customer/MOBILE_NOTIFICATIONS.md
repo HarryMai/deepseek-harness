@@ -8,9 +8,28 @@ The first extension added on top of this slot is **Mobile notifications** (`@dee
 
 ## Shipped behavior
 
-A fresh installation ships with mobile push notifications disabled and no push channel configured (`enabled: false`, `channels: {}`). No outbound HTTP request is sent until the user adds a valid channel, enables that channel, enables the master switch, and saves.
+A fresh installation ships with mobile push notifications disabled and no push channel configured (`enabled: false`, `channels: {}`, `workspaces: {}`, `schedules: {}`). No outbound HTTP request is sent until the user adds a valid channel, enables that channel, enables the master switch, and saves.
 
 All settings persist in the active profile patch under the `customer-notifications` namespace (`@deepseek-ai/dsh-client-ui-settings-notifications`) using volatile Cordis configuration, so saved changes take effect immediately without restarting the Host and restore automatically on subsequent launches.
+
+## Scoped notification control (Global -> Project -> Automation Task)
+
+Once the global master switch and at least one push channel are enabled in **Settings -> Custom Configuration -> Mobile notifications**, delivery can be narrowed at both the project (Workspace) and automation task (Schedule) levels:
+
+1. **Global switch (`enabled`):** Master kill switch. When `false`, no project or automation task pushes notifications.
+2. **Project / Workspace level (`workspaces`, `workspaceChannels`):**
+   - Defaults to enabled (`inherit`) while the global switch is on.
+   - Can be toggled directly from each project's sidebar context menu (`...` or right-click -> **Mute mobile notifications** / **Enable mobile notifications**, persisted immediately) or under **Project and automation rules** in Settings.
+   - When enabled for a project, you can either keep **All active channels** (default) or pick specific configured, enabled, valid channels (`workspaceChannels[workspaceId]`).
+   - Setting a project to `disabled` mutes ordinary conversations and inheriting automation tasks in that project.
+3. **Automation Task level (`schedules`, `scheduleChannels`):**
+   - Configurable directly inside the **Automation tasks** Rules detail view (both the Tasks page and right-sidebar task tab, including during manual task creation) as well as under **Project and automation rules** in Settings.
+   - Three explicit modes:
+     - **Follow project setting (`inherit`, default):** Follows both the project's push switch and the project's channel selection (no separate channel picker is shown on the task).
+     - **Always notify (`enabled`):** Pushes notifications for this automation task while the global switch is on, even if its project is muted, and lets you select either **All active channels** or specific configured, enabled, valid push channels (`scheduleChannels[scheduleId]`).
+     - **Do not notify (`disabled`):** Suppresses all push notifications (approvals, manual actions, passive interruptions, and completions) for turns triggered by this automation task, without muting manual user turns in the same project or session.
+   - Automation task rows in the Tasks page display a compact status badge when explicitly muted (`Push muted`) or explicitly enabled over a muted project (`Push enabled`).
+   - Host enforcement identifies scheduled turns from `user/message` events with `source.kind === 'schedule'` (`[SCHEDULE REMINDER]` / `[SCHEDULE REMINDER BATCH]` framing) and resolves owning top-level sessions for subagent approval/question prompts.
 
 ## Supported providers and extensibility
 
@@ -41,8 +60,9 @@ Each channel card provides a **Send test** (**测试推送**) button backed by a
 
 When merging `upstream/master`, check these locations:
 
-- **Notifications package:** `packages/client/ui-settings-notifications/` (Host service, Bark provider, concise message builders, Client settings panel, tests, and package docs).
+- **Notifications package:** `packages/client/ui-settings-notifications/` (Host service, Bark provider, concise message builders, Client settings panel, workspace context-menu toggle, automation task detail/badge controls, tests, and package docs).
 - **Custom Configuration sub-tab host:** `packages/client/ui-settings-mcp/src/client/` (declares child slot `settings.custom-config.item` and renders the sub-tab bar when extensions register).
+- **Automation task UI slots:** `packages/client/ui-schedule/src/client/` (`index.ts`, `TaskDetail.tsx`, `TaskManagerPage.tsx`, `ScheduleTaskTab.tsx` — declares optional `schedule.manager.detail.extra`, `schedule.tab.detail.extra`, and `schedule.manager.row.badge` slots plus the `schedule/ui-task-created` event).
 - **Web/Desktop bundle wiring:** `packages/bundle/web-app/package.json`, `packages/bundle/web-app/cordis.patch.yml`, and `packages/bundle/web-app/tests/settings-mcp-roster.spec.ts`.
 - **Workspace TypeScript wiring:** `tsconfig.base.json`, `tsconfig.host.json`, and `tsconfig.client.json`.
 - **README model-experience audit entry:** `scripts/verify-package-readme-model-experience.ts` (`packages/client/ui-settings-notifications`).

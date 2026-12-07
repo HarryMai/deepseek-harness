@@ -31,6 +31,24 @@ export type BarkNotificationLevel = '' | 'active' | 'timeSensitive' | 'passive'
 /** All valid Bark notification level values. */
 export const BARK_NOTIFICATION_LEVELS: readonly BarkNotificationLevel[] = ['', 'active', 'timeSensitive', 'passive']
 
+/**
+ * Per-workspace or per-automation-task notification policy override.
+ * `'inherit'` defers to the parent scope (automation task -> workspace -> global),
+ * `'enabled'` explicitly enables delivery while the global master switch is on,
+ * and `'disabled'` suppresses delivery for that scope.
+ */
+export type NotificationScopeMode = 'inherit' | 'enabled' | 'disabled'
+
+/** All valid scope-level notification override modes. */
+export const NOTIFICATION_SCOPE_MODES: readonly NotificationScopeMode[] = ['inherit', 'enabled', 'disabled']
+
+/** Effective delivery state resolved across global, workspace, and automation-task scopes. */
+export type EffectiveNotificationState =
+  | 'global-disabled'
+  | 'enabled'
+  | 'disabled-by-workspace'
+  | 'disabled-by-schedule'
+
 /** The four runtime lifecycle triggers that can emit mobile push notifications. */
 export type NotificationEventKind =
   | 'approvalRequired'
@@ -78,6 +96,24 @@ export interface NotificationSettings {
   events: NotificationEventsConfig
   /** Configured mobile push channels keyed by stable local record id. */
   channels: Record<string, NotificationChannelSettings>
+  /** Per-workspace push overrides keyed by WorkspaceId (absent means `'inherit'`). */
+  workspaces: Record<string, NotificationScopeMode>
+  /** Per-automation-task push overrides keyed by ScheduleId (absent means `'inherit'`). */
+  schedules: Record<string, NotificationScopeMode>
+  /** Optional channel-id subset per workspace (absent means all active valid channels). */
+  workspaceChannels: Record<string, readonly string[]>
+  /** Optional channel-id subset per automation task (absent defers to workspace or all active valid channels). */
+  scheduleChannels: Record<string, readonly string[]>
+}
+
+/** One configured, enabled, and valid push channel entry. */
+export interface ActiveNotificationChannel {
+  /** Stable local channel identifier. */
+  readonly id: string
+  /** Channel configuration record. */
+  readonly channel: NotificationChannelSettings
+  /** Zero-based display ordinal within the configured channel map. */
+  readonly index: number
 }
 
 /** Validation state preventing a channel from dispatching notifications. */
@@ -132,6 +168,10 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   enabled: false,
   events: { ...DEFAULT_NOTIFICATION_EVENTS },
   channels: {},
+  workspaces: {},
+  schedules: {},
+  workspaceChannels: {},
+  scheduleChannels: {},
 }
 
 /** Default fields for a newly added Bark push channel (starts disabled until user opts in). */
@@ -188,7 +228,46 @@ export function cloneNotificationSettings(settings: NotificationSettings): Notif
     channels: Object.fromEntries(
       Object.entries(settings.channels).map(([id, channel]) => [id, cloneNotificationChannel(channel)]),
     ),
+    workspaces: { ...settings.workspaces },
+    schedules: { ...settings.schedules },
+    workspaceChannels: Object.fromEntries(
+      Object.entries(settings.workspaceChannels).map(([id, ids]) => [id, [...ids]]),
+    ),
+    scheduleChannels: Object.fromEntries(
+      Object.entries(settings.scheduleChannels).map(([id, ids]) => [id, [...ids]]),
+    ),
   }
+}
+
+/** Normalize a per-scope channel-selection map, deduplicating channel ids and omitting empty entries. */
+function normalizeScopeChannelsMap(
+  raw: Record<string, readonly string[]> | undefined,
+): Record<string, string[]> {
+  const normalized: Record<string, string[]> = {}
+  if (raw === undefined) return normalized
+  for (const [scopeId, ids] of Object.entries(raw)) {
+    if (scopeId.length === 0 || !Array.isArray(ids)) continue
+    const unique = [...new Set(ids.filter((id): id is string => typeof id === 'string' && id.length > 0))]
+    if (unique.length > 0) {
+      normalized[scopeId] = unique
+    }
+  }
+  return normalized
+}
+
+/** Normalize a scope override map, dropping `'inherit'` and unrecognized values. */
+function normalizeScopeMap(
+  raw: Record<string, NotificationScopeMode> | undefined,
+): Record<string, NotificationScopeMode> {
+  const normalized: Record<string, NotificationScopeMode> = {}
+  if (raw === undefined) return normalized
+  for (const [id, mode] of Object.entries(raw)) {
+    if (id.length === 0) continue
+    if (mode === 'enabled' || mode === 'disabled') {
+      normalized[id] = mode
+    }
+  }
+  return normalized
 }
 
 /**
@@ -238,7 +317,215 @@ export function normalizeNotificationSettings(value: Partial<NotificationSetting
     enabled: typeof value.enabled === 'boolean' ? value.enabled : false,
     events,
     channels,
+    workspaces: normalizeScopeMap(value.workspaces),
+    schedules: normalizeScopeMap(value.schedules),
+    workspaceChannels: normalizeScopeChannelsMap(value.workspaceChannels),
+    scheduleChannels: normalizeScopeChannelsMap(value.scheduleChannels),
   }
+}
+
+/**
+ * Return a new scope channel-selection map with one scope updated; an empty or undefined list removes the key
+ * so the scope uses all active channels (or inherits its workspace for automation tasks).
+ *
+ * @param current - existing per-scope channel-id map.
+ * @param scopeId - target workspace or automation task identifier.
+ * @param channelIds - selected channel ids, or `undefined` / empty array to clear the restriction.
+ * @returns detached updated channel-selection map.
+ */
+export function withScopeChannels(
+  current: Readonly<Record<string, readonly string[]>>,
+  scopeId: string,
+  channelIds: readonly string[] | undefined,
+): Record<string, string[]> {
+  const entries: [string, string[]][] = Object.entries(current)
+    .filter(([key]) => key !== scopeId)
+    .map(([key, ids]) => [key, [...ids]])
+  if (channelIds !== undefined) {
+    const unique = [...new Set(channelIds.filter(id => id.length > 0))]
+    if (unique.length > 0) {
+      entries.push([scopeId, unique])
+    }
+  }
+  return Object.fromEntries(entries)
+}
+
+/**
+ * Remove one deleted channel id from every scope channel-selection list; lists that become empty are cleared.
+ *
+ * @param current - existing per-scope channel-id map.
+ * @param channelId - removed channel identifier.
+ * @returns detached pruned channel-selection map.
+ */
+export function pruneChannelFromScopes(
+  current: Readonly<Record<string, readonly string[]>>,
+  channelId: string,
+): Record<string, string[]> {
+  const entries: [string, string[]][] = []
+  for (const [scopeId, ids] of Object.entries(current)) {
+    const kept = ids.filter(id => id !== channelId)
+    if (kept.length > 0) {
+      entries.push([scopeId, kept])
+    }
+  }
+  return Object.fromEntries(entries)
+}
+
+/**
+ * List configured channels that are currently enabled and pass validation (`channelIssue(channel, true) === undefined`).
+ *
+ * @param channels - configured channel map.
+ * @returns ordered array of active, deliverable channels with their original index.
+ */
+export function listActiveValidChannels(
+  channels: Readonly<Record<string, NotificationChannelSettings>>,
+): ActiveNotificationChannel[] {
+  const active: ActiveNotificationChannel[] = []
+  let index = 0
+  for (const [id, channel] of Object.entries(channels)) {
+    if (channelIssue(channel, true) === undefined) {
+      active.push({ id, channel, index })
+    }
+    index += 1
+  }
+  return active
+}
+
+/**
+ * Return a new scope override map with one entry updated; `'inherit'` removes the key so defaults stay compact.
+ *
+ * @param current - existing override map keyed by WorkspaceId or ScheduleId.
+ * @param id - target workspace or automation task identifier.
+ * @param mode - desired scope override mode.
+ * @returns detached updated override map.
+ */
+export function withScopeOverride(
+  current: Readonly<Record<string, NotificationScopeMode>>,
+  id: string,
+  mode: NotificationScopeMode,
+): Record<string, NotificationScopeMode> {
+  const entries = Object.entries(current).filter(([key]) => key !== id)
+  if (mode !== 'inherit') {
+    entries.push([id, mode])
+  }
+  return Object.fromEntries(entries)
+}
+
+/**
+ * Evaluate whether notifications are enabled for ordinary sessions in one workspace.
+ *
+ * @param settings - current notification settings.
+ * @param workspaceId - owning workspace id, or `undefined` for ungrouped sessions.
+ * @returns true when the global switch is on and the workspace is not explicitly disabled.
+ */
+export function resolveWorkspaceNotificationEnabled(
+  settings: Pick<NotificationSettings, 'enabled' | 'workspaces'>,
+  workspaceId?: string,
+): boolean {
+  if (!settings.enabled) return false
+  if (workspaceId === undefined) return true
+  return settings.workspaces[workspaceId] !== 'disabled'
+}
+
+/**
+ * Resolve the effective notification state for one automation task in a workspace context.
+ *
+ * @param settings - current notification settings.
+ * @param scheduleId - automation task id (or `undefined` before creation).
+ * @param workspaceId - workspace id where the task runs, if known.
+ * @param overrideMode - optional staged mode overriding `settings.schedules[scheduleId]`.
+ * @returns effective delivery state naming whether delivery is enabled or which scope disabled it.
+ */
+export function resolveEffectiveScheduleState(
+  settings: Pick<NotificationSettings, 'enabled' | 'workspaces' | 'schedules'>,
+  scheduleId: string | undefined,
+  workspaceId?: string,
+  overrideMode?: NotificationScopeMode,
+): EffectiveNotificationState {
+  if (!settings.enabled) return 'global-disabled'
+  const mode = overrideMode ?? (scheduleId === undefined ? 'inherit' : settings.schedules[scheduleId] ?? 'inherit')
+  if (mode === 'disabled') return 'disabled-by-schedule'
+  if (mode === 'enabled') return 'enabled'
+  return resolveWorkspaceNotificationEnabled(settings, workspaceId) ? 'enabled' : 'disabled-by-workspace'
+}
+
+/**
+ * Evaluate whether a turn with the given automation task ids and workspace should dispatch push notifications.
+ *
+ * Precedence:
+ * 1. Global master switch (`enabled: false` suppresses everything).
+ * 2. Automation task override (`'enabled'` allows, `'disabled'` suppresses, `'inherit'` defers to workspace).
+ *    When a recurring batch combines multiple tasks in one turn, delivery proceeds if at least one task allows it.
+ * 3. Workspace override (`'disabled'` suppresses, otherwise enabled).
+ *
+ * @param settings - current notification settings.
+ * @param scheduleIds - automation task ids active for the current turn (empty for ordinary human turns).
+ * @param workspaceId - owning workspace id, when resolved.
+ * @returns true when notifications should be dispatched for this turn.
+ */
+export function resolveScheduleNotificationEnabled(
+  settings: Pick<NotificationSettings, 'enabled' | 'workspaces' | 'schedules'>,
+  scheduleIds: readonly string[],
+  workspaceId?: string,
+): boolean {
+  if (!settings.enabled) return false
+  if (scheduleIds.length === 0) return resolveWorkspaceNotificationEnabled(settings, workspaceId)
+  return scheduleIds.some(id => resolveEffectiveScheduleState(settings, id, workspaceId) === 'enabled')
+}
+
+/**
+ * Resolve the exact subset of active channel ids that should receive a notification for a turn.
+ *
+ * Precedence:
+ * 1. Global master switch (`enabled: false` returns `[]`).
+ * 2. Ordinary turn (`scheduleIds` empty): if workspace allows push, intersect `activeChannelIds` with
+ *    `workspaceChannels[workspaceId]` when configured, else return all `activeChannelIds`.
+ * 3. Automation task turn:
+ *    - `'disabled'` returns `[]`.
+ *    - `'inherit'` follows both the workspace's enabled state and `workspaceChannels[workspaceId]`.
+ *    - `'enabled'` uses `scheduleChannels[taskId]` when configured, else all `activeChannelIds`.
+ *    Batched turns take the union across all active tasks while preserving `activeChannelIds` order.
+ *
+ * @param settings - current notification settings.
+ * @param scheduleIds - automation task ids active for the current turn (empty for ordinary turns).
+ * @param workspaceId - owning workspace id, when resolved.
+ * @param activeChannelIds - ordered list of currently enabled, valid channel ids.
+ * @returns ordered list of target channel ids to deliver to.
+ */
+export function resolveNotificationTargetChannels(
+  settings: Pick<NotificationSettings, 'enabled' | 'workspaces' | 'schedules' | 'workspaceChannels' | 'scheduleChannels'>,
+  scheduleIds: readonly string[],
+  workspaceId: string | undefined,
+  activeChannelIds: readonly string[],
+): string[] {
+  if (!settings.enabled || activeChannelIds.length === 0) return []
+  const workspaceSelection = workspaceId === undefined ? undefined : settings.workspaceChannels[workspaceId]
+  const filterBy = (selection: readonly string[] | undefined): string[] => {
+    if (selection === undefined || selection.length === 0) return [...activeChannelIds]
+    const allowed = new Set(selection)
+    return activeChannelIds.filter(id => allowed.has(id))
+  }
+
+  if (scheduleIds.length === 0) {
+    return resolveWorkspaceNotificationEnabled(settings, workspaceId) ? filterBy(workspaceSelection) : []
+  }
+
+  const chosen = new Set<string>()
+  for (const scheduleId of scheduleIds) {
+    const mode = settings.schedules[scheduleId] ?? 'inherit'
+    if (mode === 'disabled') continue
+    if (mode === 'inherit') {
+      if (!resolveWorkspaceNotificationEnabled(settings, workspaceId)) continue
+      for (const channelId of filterBy(workspaceSelection)) {
+        chosen.add(channelId)
+      }
+      continue
+    }
+    for (const channelId of filterBy(settings.scheduleChannels[scheduleId])) {
+      chosen.add(channelId)
+    }
+  }
+  return activeChannelIds.filter(id => chosen.has(id))
 }
 
 /**

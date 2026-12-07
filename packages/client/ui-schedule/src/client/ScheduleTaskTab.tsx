@@ -17,11 +17,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { IconClockOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { HostObservable, InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type {} from './index.ts'
 import type { ScheduleCatalogEntry } from '@deepseek-ai/dsh-schedule/client'
 import type { CatalogSnapshot } from './catalog-source.ts'
 import { CatalogFeedback } from './CatalogFeedback.tsx'
-import { TaskDetail, useTaskDetail, type TaskDetailInjected } from './TaskDetail.tsx'
+import { TaskDetail, useTaskDetail, type ScheduleTaskDetailExtraOwnerProps, type TaskDetailInjected } from './TaskDetail.tsx'
 import type { TaskTabBindings } from './task-tab-bindings.ts'
 import type { TaskEditorStoreProps } from './editor-store.ts'
 import { useTaskTabTarget } from './task-tab-target.ts'
@@ -44,6 +45,7 @@ export interface ScheduleTaskTabInjected extends TaskDetailInjected, ScheduleTas
 
 /** Props of the task tab's body: the tab it draws, localized copy, and its catalog face. */
 export type ScheduleTaskTabProps = PropsRuntime<'sidebar.right.pane.tab'>
+  & Partial<PropsRenderSlots<'schedule.tab.detail.extra'>>
   & TaskEditorStoreProps
   & PropsLocale<'schedule.manager'>
   & InjectFace<ScheduleTaskTabInjected>
@@ -61,8 +63,12 @@ export type ScheduleTaskTabProps = PropsRuntime<'sidebar.right.pane.tab'>
  */
 export function ScheduleTaskTab(props: ScheduleTaskTabProps): ReactNode {
   const {
-    sessionId, useTabInfo, useCatalog, onRetry, taskBindings, t,
+    sessionId, useTabInfo, useCatalog, onRetry, taskBindings, renderSlot, t,
   } = props
+  const renderDetailExtra = useCallback(
+    (owner: ScheduleTaskDetailExtraOwnerProps) => renderSlot?.('schedule.tab.detail.extra', owner),
+    [renderSlot],
+  )
   const { tab } = useTabInfo()
   const { navigated, navigation, recovered, params } = useTaskTabTarget(sessionId, tab, taskBindings)
   const catalog = useCatalog(snapshot => snapshot)
@@ -131,6 +137,7 @@ export function ScheduleTaskTab(props: ScheduleTaskTabProps): ReactNode {
   return <div className={css.tabBody}>
     <TaskDetail
       {...detail.props}
+      renderExtra={renderDetailExtra}
       task={task}
       authoritative={catalogRecord !== undefined}
       onDeleted={closeTab}

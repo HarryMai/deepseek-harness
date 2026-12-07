@@ -7,7 +7,8 @@ import {
   IconSearchOutlineRegular, IconTrashOutlineRegular, IconChevronDownOutlineRegular, IconEditOutlineRegular,
   Input, Menu, MenuItemButton, Modal, ReferenceIconRegular, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { HostObservable, InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type {} from './index.ts'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { ScheduleId, ScheduleCatalogEntry, ScheduleCreateRequest } from '@deepseek-ai/dsh-schedule/client'
 import type { TaskCreateOutcome } from './TaskDetail.tsx'
@@ -16,7 +17,7 @@ import { taskNextRunAt, taskSessionId } from './task-record.ts'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import type { CatalogSnapshot } from './catalog-source.ts'
 import { CatalogFeedback } from './CatalogFeedback.tsx'
-import { TaskDetail, useTaskDetail, type TaskDetailInjected } from './TaskDetail.tsx'
+import { TaskDetail, useTaskDetail, type ScheduleTaskDetailExtraOwnerProps, type TaskDetailInjected } from './TaskDetail.tsx'
 import { useRelativeClock } from './relative-clock.ts'
 import { formatScheduleFrequency, nextRunParts, taskName, zoneLabel } from './schedule-format.ts'
 import type { FrequencyZone } from './schedule-format.ts'
@@ -55,6 +56,7 @@ export interface TaskManagerInjected extends TaskDetailInjected {
 
 /** Root-scoped task catalog props derived from the framework and injected actions. */
 export type TaskManagerPageProps = PropsRuntime<'main'>
+  & Partial<PropsRenderSlots<'schedule.manager.detail.extra' | 'schedule.manager.row.badge'>>
   & InjectFace<TaskManagerInjected>
   & TaskEditorStoreProps
   & PropsLocale<'schedule.manager'>
@@ -62,7 +64,7 @@ export type TaskManagerPageProps = PropsRuntime<'main'>
 type StatusFilter = 'all' | ScheduleCatalogEntry['status']
 
 /** One catalog row: its name, live schedule, and next run; selecting it reports the control that holds focus. */
-function TaskRow({ record, selectedId, detailId, frequencyZone, now, t, onSelect }: {
+function TaskRow({ record, selectedId, detailId, frequencyZone, now, t, onSelect, renderBadge }: {
   readonly record: ScheduleCatalogEntry
   readonly selectedId: ScheduleId | null
   readonly detailId: string
@@ -70,6 +72,7 @@ function TaskRow({ record, selectedId, detailId, frequencyZone, now, t, onSelect
   readonly now: number
   readonly t: PropsLocale<'schedule.manager'>['t']
   readonly onSelect: (id: ScheduleId, trigger: HTMLButtonElement) => void
+  readonly renderBadge?: (record: ScheduleCatalogEntry) => React.ReactNode
 }) {
   // One pair per row: the same absolute stamp and distance reach
   // both halves, from one formatting call.
@@ -102,6 +105,7 @@ function TaskRow({ record, selectedId, detailId, frequencyZone, now, t, onSelect
               </time>
               {' '}<span className={css.nextRunRelative}>{nextRun.relative}</span>
             </span>}
+            {renderBadge?.(record)}
           </span>
         </span>
       </Button>
@@ -115,7 +119,7 @@ function TaskRow({ record, selectedId, detailId, frequencyZone, now, t, onSelect
  * @returns the searchable task list beside the selected task's detail.
  */
 export function TaskManagerPage(props: TaskManagerPageProps) {
-  const { useCatalog, onNewTask, onUseRecommendation, onClearEnded, onRetry, onCreateTask, t } = props
+  const { useCatalog, onNewTask, onUseRecommendation, onClearEnded, onRetry, onCreateTask, renderSlot, t } = props
   const [createMenuOpen, setCreateMenuOpen] = useState(false)
   const [manualOpen, setManualOpen] = useState(false)
   const catalog = useCatalog(snapshot => snapshot)
@@ -262,6 +266,21 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
     setTab('rule')
   }, [setTab])
 
+  const renderDetailExtra = useCallback(
+    (owner: ScheduleTaskDetailExtraOwnerProps) =>
+      renderSlot?.('schedule.manager.detail.extra', owner),
+    [renderSlot],
+  )
+  const renderRowBadge = useCallback(
+    (record: ScheduleCatalogEntry) => renderSlot?.('schedule.manager.row.badge', {
+      taskId: record.id,
+      ...(record.target.kind === 'session'
+        ? { sessionId: record.target.sessionId }
+        : (record.target.create.cwd === undefined ? {} : { cwd: record.target.create.cwd })),
+    }),
+    [renderSlot],
+  )
+
   return (
     <section
       className={clsx(css.page, (selected !== undefined || manualOpen) && css.hasDetails)}
@@ -374,16 +393,23 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
               <ul className={css.listRows} aria-label={t('list.label')} aria-busy={status === 'loading'}>
                 {rows.map(record => (
                   <TaskRow key={record.id} record={record} selectedId={selectedId} detailId={detailId}
-                    frequencyZone={frequencyZone} now={now} t={t} onSelect={selectRow} />
+                    frequencyZone={frequencyZone} now={now} t={t} onSelect={selectRow} renderBadge={renderRowBadge} />
                 ))}
               </ul>
             </div>
           </div>
         </div>
       </div>
-      {manualOpen ? <TaskDetail {...detail.props} onCreateTask={onCreateTask} onClose={closeDetails} onDeleted={closeDetails}
-        onCreated={showCreatedTask} /> : selected !== undefined && <TaskDetail
+      {manualOpen ? <TaskDetail
         {...detail.props}
+        renderExtra={renderDetailExtra}
+        onCreateTask={onCreateTask}
+        onClose={closeDetails}
+        onDeleted={closeDetails}
+        onCreated={showCreatedTask}
+      /> : selected !== undefined && <TaskDetail
+        {...detail.props}
+        renderExtra={renderDetailExtra}
         task={selected}
         authoritative={catalogRecord !== undefined}
         onDeleted={closeDetails}
