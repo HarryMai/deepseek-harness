@@ -299,7 +299,7 @@ export class McpClientSettingsGroup {
       enabled: this.config.enabled.get(),
       servers: this.config.servers.get(),
     }
-    const directory = this.ctx.get('sessionProjections')?.snapshot(agent.session, ['workingDirectory']).values.workingDirectory
+    const directory = this.ctx.get('sessionProjections')?.getProjections(agent.session, ['workingDirectory']).values.workingDirectory
     const sessionCwd = directory === null
       ? undefined
       : directory === undefined

@@ -27,7 +27,7 @@ function toolResult(details = `Authority=Developer ID Application: ${signingIden
 it('verifies an unnotarized DMG signature and identity without invoking Apple notarization tools', () => {
   toolResult()
   const config = createElectronBuilderConfig(environment, 'darwin', 'arm64')
-  expect(config.artifactBuildCompleted!({ file: '/fixture/debug.dmg' })).toBeUndefined()
+  expect(config.artifactBuildCompleted({ file: '/fixture/debug.dmg' })).toBeUndefined()
   expect(vi.mocked(spawnSync).mock.calls.map(call => call.slice(0, 2))).toEqual([
     ['/usr/bin/codesign', ['--verify', '--strict', '--verbose=2', '/fixture/debug.dmg']],
     ['/usr/bin/codesign', ['--display', '--verbose=4', '/fixture/debug.dmg']],
@@ -37,7 +37,7 @@ it('verifies an unnotarized DMG signature and identity without invoking Apple no
 it('rejects an unnotarized DMG signed by another team', () => {
   toolResult('Authority=Developer ID Application: Other (OTHERID123)\nTeamIdentifier=OTHERID123')
   const config = createElectronBuilderConfig(environment, 'darwin', 'arm64')
-  expect(() => config.artifactBuildCompleted!({ file: '/fixture/debug.dmg' })).toThrow(/release identity/u)
+  expect(() => config.artifactBuildCompleted({ file: '/fixture/debug.dmg' })).toThrow(/release identity/u)
 })
 
 it('rejects a corrupt unnotarized DMG before inspecting its identity', () => {
@@ -45,7 +45,7 @@ it('rejects a corrupt unnotarized DMG before inspecting its identity', () => {
   vi.mocked(spawnSync).mockReturnValueOnce({ pid: 1, output: [null, '', 'invalid signature'],
     stdout: '', stderr: 'invalid signature', status: 1, signal: null })
   const config = createElectronBuilderConfig(environment, 'darwin', 'arm64')
-  expect(() => config.artifactBuildCompleted!({ file: '/fixture/debug.dmg' })).toThrow(/invalid signature/u)
+  expect(() => config.artifactBuildCompleted({ file: '/fixture/debug.dmg' })).toThrow(/invalid signature/u)
   expect(spawnSync).toHaveBeenCalledOnce()
 })
 
