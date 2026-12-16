@@ -8,7 +8,7 @@
 
 显式 `:unsigned` 入口强制选择未签名模式。macOS 显式未签名构建不读取 `.env.macos`，使用本地默认配置；Windows 显式未签名构建仍读取 `.env.windows` 或机器 preset。未签名构建不要求证书、应用 ID 或强制更新服务；如果配置中提供应用 ID，仍须通过校验。平台构建工具和运行环境仍是必要条件。
 
-macOS 本地构建使用 ad-hoc 签名，不进行 Developer ID 签名或 Apple 公证。未签名产物不配置正式更新源，也不生成发布完成记录。macOS、Windows 的具体入口、平台要求和使用步骤见[桌面打包指南](../apps/desktop/packaging/README.md#unsigned-windows-test-installer)。
+macOS 本地构建使用 ad-hoc 签名，不进行 Developer ID 签名或 Apple 公证。未签名产物不配置正式更新源，也不生成发布完成记录。具体入口、平台要求和使用步骤见 [macOS](../apps/desktop/packaging/README.md#local-macos-dmg-without-release-signing) 和 [Windows](../apps/desktop/packaging/README.md#unsigned-windows-test-installer) 打包指南。
 
 ## 产物与维护
 

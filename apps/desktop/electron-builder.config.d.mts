@@ -16,11 +16,7 @@ export interface DesktopElectronBuilderConfig {
   ]
   readonly extraMetadata: { readonly dshDesktopAppId?: string }
   readonly asarUnpack: readonly string[]
-  readonly extraResources: readonly [
-    { readonly from: string, readonly to: 'runtime' },
-    { readonly from: string, readonly to: 'icon.png' },
-    ...{ readonly from: string, readonly to: 'tray.ico' }[],
-  ]
+  readonly extraResources: readonly { readonly from: string, readonly to: 'runtime' | 'icon.png' | 'tray.ico' }[]
   readonly mac: {
     readonly extendInfo: {
       readonly CFBundleLocalizations: readonly string[]
@@ -28,7 +24,7 @@ export interface DesktopElectronBuilderConfig {
     }
     readonly entitlements: string
     readonly entitlementsInherit: string
-    readonly identity: string
+    readonly identity: string | undefined
     readonly forceCodeSigning: boolean
     readonly hardenedRuntime: boolean
     readonly notarize: boolean
@@ -61,8 +57,8 @@ export interface DesktopElectronBuilderConfig {
   readonly beforeBuild: () => Promise<boolean>
   readonly beforePack: (context: BeforePackContext) => Promise<void>
   readonly afterPack: (context: AfterPackContext) => Promise<void>
-  readonly afterSign?: (context: AfterPackContext) => Promise<void>
-  readonly artifactBuildCompleted?: (artifact: { readonly file: string }) => Promise<void> | undefined
+  readonly afterSign: (context: AfterPackContext) => Promise<void>
+  readonly artifactBuildCompleted: (artifact: { readonly file: string }) => Promise<void> | undefined
   readonly publish: readonly [{ readonly provider: 'generic', readonly url: string }] | null
 }
 

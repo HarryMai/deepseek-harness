@@ -27,7 +27,7 @@ Each record has a **Test connection** action. The Host accepts this action only 
 
 ## Upstream precedence and comparison with Plugins -> Connectors
 
-Upstream now ships an experimental **Connectors** tab (`@deepseek-ai/dsh-client-ui-connectors`) on the **Plugins** page that manages official connectors and lets users add, edit, test, and remove custom MCP server rows (`@deepseek-ai/dsh-mcp-manager/server`) in `cordis.patch.yml`, with credential-backed Bearer tokens, OAuth, custom HTTP headers, and stdio risk confirmation.
+Upstream ships an experimental **Connectors** tab (`@deepseek-ai/dsh-client-ui-connectors`) on the **Plugins** page that manages official connectors and lets users add, edit, test, and remove custom MCP server rows (`@deepseek-ai/dsh-mcp-manager/server`) in `cordis.patch.yml`, with credential-backed Bearer tokens, OAuth, custom HTTP headers, and stdio risk confirmation. Shipped profiles disable it by default; enable **Connectors** under **Plugins → Experimental plugins** to show the tab.
 
 This branch retains **Settings -> Custom Configuration** alongside upstream Connectors because the two solve different runtime scopes:
 

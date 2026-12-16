@@ -27,32 +27,32 @@ id: 2026-10-07-cordis-message-attribution
 baseline: false
 changes:
   - root: "event:agent/inbox/spliced"
-    previous: "2026-11-05-timeline-priority-notice"
-    after: "f751b675af367b8853879c8b2f25360e09c4492547e5ca5b45d7625af6b6ad7b"
+    previous: "2026-11-25-latest-reminder-source"
+    after: "0ddf05f850d3cd172212760687cb5c1d71495ec2e0665353be3a1221b33018a6"
     decision: same-version
   - root: "event:developer/message"
-    previous: "2026-11-05-timeline-priority-notice"
-    after: "d1ba983ab53cb257cd90c80c8a844a01ab91be388ad4d6bbe459b1d464402047"
+    previous: "2026-11-25-latest-reminder-source"
+    after: "6a8156fd1061b930420dbccb1c7172be85ee0a542beb90d8d8e409d9a886031d"
     decision: same-version
   - root: "event:session/title-llm-request"
-    previous: "2026-11-05-timeline-priority-notice"
-    after: "f7268de78a1a5bcb80a60bba5c53d3a03e021ca096eea96ff760f3bbbb7433e4"
+    previous: "2026-11-25-latest-reminder-source"
+    after: "b14d2097554391ecc1093c4fd38a213e1ae1a913bafa13b2cb72421c48862263"
     decision: same-version
   - root: "event:user/message"
-    previous: "2026-11-05-timeline-priority-notice"
-    after: "a9df5ad244445813f4c42e51d1a39ed499ff3528ee16376921587f6b1d6c9ef0"
+    previous: "2026-11-25-latest-reminder-source"
+    after: "45265c40b26b4417dc68518b83dccc0ab83ec3b25917745c719e51424604bb90"
     decision: same-version
 ```
 
 <a id="compatibility"></a>
 ## 兼容性
 
-已有记录仍可读取。tool-cordis 来源标记指令消息的写入方。即使没有本插件，读取方仍保留消息及其来源元数据；来源标记不决定校验、回放或权限。消息字段和 Session 写入版本保持不变。
+不含 tool-cordis 来源的已有记录仍可读取。已发布的 V4 读取方接受未知的写入方来源类型，并在没有本插件时保留消息及其 JSON 来源元数据。归属标记不决定校验、回放或权限。Session 写入版本保持不变。
 
 <a id="verification"></a>
 ## 验证
 
-pnpm exec vitest run packages/extensions/tool-cordis/tests/arguments.spec.ts：3 个测试通过。来源使用方审查未发现读取方使用 tool-cordis 的 kind 或 form 决定校验、回放或权限。
+pnpm exec vitest run packages/session/session-format-v3-to-v4/tests/attribution.spec.ts packages/session/session-persistence-jsonl/tests/native-source-admission.spec.ts packages/core/agent-loop/tests/agent.spec.ts packages/extensions/tool-cordis/tests/arguments.spec.ts：50 个测试通过。已核对 dsh-v0.2.0-rc.2 中已发布的 V4 来源接纳实现和未知归属测试。
 
 <a id="dev-note"></a>
 ## 开发备注
