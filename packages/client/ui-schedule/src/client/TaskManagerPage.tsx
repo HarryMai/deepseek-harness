@@ -276,7 +276,10 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
       taskId: record.id,
       ...(record.target.kind === 'session'
         ? { sessionId: record.target.sessionId }
-        : (record.target.create.cwd === undefined ? {} : { cwd: record.target.create.cwd })),
+        : {
+          ...(record.target.create.workspaceId === undefined ? {} : { workspaceId: record.target.create.workspaceId }),
+          ...(record.target.create.cwd === undefined ? {} : { cwd: record.target.create.cwd }),
+        }),
     }),
     [renderSlot],
   )

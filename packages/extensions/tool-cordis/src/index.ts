@@ -231,7 +231,7 @@ export function apply(ctx: Context, config: Config = { dynamic: true }): void {
   }))
 
   ctx.inject(['systemPrompt', 'dynamicCordisRunner'], (runnerCtx) => {
-    runnerCtx.systemPrompt.section({ name: 'tool:cordis', order: runnerCtx.systemPrompt.getSectionOrder('TOOL_WORKFLOW') + 10, text: CORDIS_SYSTEM_PROMPT })
+    runnerCtx.systemPrompt.section({ name: 'tool:cordis', order: runnerCtx.systemPrompt.getSectionOrder('TOOL_SCHEDULE') + 110, text: CORDIS_SYSTEM_PROMPT })
     runnerCtx.tools.register(defineTool({
       name: 'cordis_inspect_self',
       description:

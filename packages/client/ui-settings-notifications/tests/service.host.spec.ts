@@ -443,9 +443,16 @@ describe('CustomerNotificationsService', () => {
 
     root.provide('workspaceRegistry', {
       list: () => [
-        { id: 'ws-muted', path: '/repo/muted', title: 'Muted Repo', sessionIds: [sessionMutedWs.id] },
-        { id: 'ws-open', path: '/repo/open', title: 'Open Repo', sessionIds: [sessionOpenWs.id] },
+        { id: 'ws-muted', defaultEnvironmentId: 'env-muted', title: 'Muted Repo', sessionIds: [sessionMutedWs.id] },
+        { id: 'ws-open', defaultEnvironmentId: 'env-open', title: 'Open Repo', sessionIds: [sessionOpenWs.id] },
       ],
+      environments: {
+        get: (id: string) => id === 'env-muted'
+          ? { id: 'env-muted', resources: [{ kind: 'dir', path: '/repo/muted' }] }
+          : id === 'env-open'
+            ? { id: 'env-open', resources: [{ kind: 'dir', path: '/repo/open' }] }
+            : undefined,
+      },
     } as never)
 
     const config = makeConfig({

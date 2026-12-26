@@ -7,6 +7,7 @@ import type {
   ScheduleCatalogEntry, ScheduleCreateRequest, ScheduleEditRequest, ScheduleId, SchedulePatch,
 } from '@deepseek-ai/dsh-schedule/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import {
   Button, IconCloseOutlineRegular, IconEllipsisOutlineRegular, IconPauseOutlineRegular, IconPlayOutlineRegular,
@@ -86,6 +87,8 @@ export interface TaskDetailInjected extends DeliveryHistoryInjected {
 export interface ScheduleTaskDetailExtraOwnerProps {
   /** Existing task id, or `undefined` when creating a new task manually. */
   readonly taskId?: ScheduleId
+  /** Workspace selected for session-creating targets, if any. */
+  readonly workspaceId?: WorkspaceId
   /** Working directory selected for session-creating targets, if any. */
   readonly cwd?: string
   /** Linked existing session id when `target.kind === 'session'`, if any. */
@@ -224,11 +227,11 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
     && stored.base.updatedAt !== task?.updatedAt ? undefined : stored
   const base = cached?.base ?? task
   const input = cached?.draft ?? (task === undefined ? initial : taskDraft(task))
-  const projects = projectChoices(workspaces.items, t('host.defaultProject'))
-  // Until a directory is chosen, a new form follows the Workspace list as it arrives.
-  const draft = task === undefined && input.cwd === '' ? { ...input, cwd: projects.defaultCwd } : input
-  const dirty = base === undefined
-    ? JSON.stringify(draft) !== JSON.stringify({ ...initial, cwd: initial.cwd || projects.defaultCwd }) : storedDirty
+  const projects = projectChoices(workspaces, t('host.defaultProject'))
+  // Until a Workspace is chosen, a new form follows the Workspace list as it arrives.
+  const draft = task === undefined && input.workspaceId === '' ? { ...input, workspaceId: projects.defaultWorkspaceId } : input
+  const pristine = { ...initial, workspaceId: initial.workspaceId || projects.defaultWorkspaceId }
+  const dirty = base === undefined ? JSON.stringify(draft) !== JSON.stringify(pristine) : storedDirty
   const issue = dirty ? taskDraftIssue(draft, changes) : undefined
   const valid = issue === undefined
   const [actionPending, setPending] = useState<'toggle' | 'run' | 'delete' | null>(null)
@@ -452,7 +455,19 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
             ...(task === undefined ? {} : { taskId: task.id }),
             ...(draft.target === 'session'
               ? (draft.sessionId === '' ? {} : { sessionId: draft.sessionId as SessionId })
-              : (draft.cwd === '' ? {} : { cwd: draft.cwd })),
+              : (() => {
+                const selectedProject = draft.workspaceId === ''
+                  ? undefined
+                  : projects.items.find(choice => choice.value === draft.workspaceId)
+                const fallbackCwd = draft.workspaceId === '' && base?.target.kind !== 'session'
+                  ? base?.target.create.cwd
+                  : undefined
+                const cwd = selectedProject?.path ?? fallbackCwd
+                return {
+                  ...(draft.workspaceId === '' ? {} : { workspaceId: draft.workspaceId as WorkspaceId }),
+                  ...(cwd === undefined || cwd === '' ? {} : { cwd }),
+                }
+              })()),
             disabled: pending || executionActive || deletingTask,
           })}
           {draft.target === 'new'

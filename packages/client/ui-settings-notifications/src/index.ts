@@ -539,7 +539,10 @@ export class CustomerNotificationsService extends Service {
     if (byMembership !== undefined) return byMembership.id
     const cwd = session.header.cwd
     if (cwd === undefined) return undefined
-    return workspaces.find(workspace => workspace.path === cwd)?.id
+    return workspaces.find((workspace) => {
+      const env = registry.environments.get(workspace.defaultEnvironmentId)
+      return env?.resources[0]?.path === cwd
+    })?.id
   }
 
   private resolveSessionScope(session: Session): NotificationScope {

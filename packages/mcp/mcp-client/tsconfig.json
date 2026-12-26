@@ -7,7 +7,7 @@
   "include": ["src"],
   "references": [
     { "path": "../../credentials/authorization" },
-    { "path": "../../host/webserver" },
+    { "path": "../../host/webserver/tsconfig.host.json" },
     { "path": "../../util/brand" },
     {
       "path": "../../../vendor/cosmokit"

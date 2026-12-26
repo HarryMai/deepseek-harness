@@ -51,6 +51,9 @@
       "path": "../../packages/boot/plugin-manager"
     },
     {
+      "path": "../../packages/credentials/credentials-local"
+    },
+    {
       "path": "../../packages/util/file-drag"
     },
     {

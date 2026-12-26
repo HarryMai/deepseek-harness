@@ -78,6 +78,7 @@ async function createMockAgent(ctx: Context, id: string, sessionCwd?: string, se
     send: () => {},
     followup: () => {},
     steer: () => {},
+    wake: () => {},
     inject: () => {},
   }
   const scope = createScope(ctx.extend(), agent)

@@ -405,6 +405,7 @@ export function NotificationsSettingsSection(props: NotificationsSettingsSection
                   workspaces,
                   task.target.kind === 'session' ? undefined : task.target.create.cwd,
                   task.target.kind === 'session' ? task.target.sessionId : undefined,
+                  task.target.kind === 'session' ? undefined : task.target.create.workspaceId,
                 )
                 const effective = resolveEffectiveScheduleState(state.settings, task.id, workspaceId, mode)
                 const canPickChannels = mode === 'enabled'

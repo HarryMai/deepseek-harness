@@ -66,12 +66,16 @@ export type ScheduleNotificationBadgeProps =
   & PropsLocale<'settings.customerNotifications'>
   & InjectFace<ScheduleNotificationBadgeInjected>
 
-/** Resolve the owning WorkspaceId for an automation task from its cwd or linked session id. */
+/** Resolve the owning WorkspaceId for an automation task from its workspaceId, linked session id, or cwd. */
 export function resolveTaskWorkspaceId(
   workspaces: WorkspaceSnapshot['items'],
   cwd: string | undefined,
   sessionId: SessionId | undefined,
+  explicitWorkspaceId?: string,
 ): string | undefined {
+  if (explicitWorkspaceId !== undefined && explicitWorkspaceId.length > 0) {
+    return explicitWorkspaceId
+  }
   if (sessionId !== undefined) {
     const bySession = workspaces.find(workspace => workspace.sessionIds.includes(sessionId))
     if (bySession !== undefined) return bySession.workspaceId
@@ -99,7 +103,7 @@ function effectiveCopyKey(state: EffectiveNotificationState): NotificationSettin
  * @returns compact push-notification rule control, or null when notification settings are unavailable.
  */
 export function ScheduleNotificationControl(props: ScheduleNotificationControlProps): ReactNode {
-  const { taskId, cwd, sessionId, disabled, t } = props
+  const { taskId, workspaceId: explicitWorkspaceId, cwd, sessionId, disabled, t } = props
   const committed = props.useCommittedNotifications(snapshot => snapshot)
   const pendingMode = props.usePendingNewScheduleMode(mode => mode)
   const pendingChannels = props.usePendingNewScheduleChannels(ids => ids)
@@ -121,7 +125,7 @@ export function ScheduleNotificationControl(props: ScheduleNotificationControlPr
 
   if (committed.status === 'unavailable') return null
 
-  const workspaceId = resolveTaskWorkspaceId(workspaces, cwd, sessionId)
+  const workspaceId = resolveTaskWorkspaceId(workspaces, cwd, sessionId, explicitWorkspaceId)
   const currentMode: NotificationScopeMode = taskId === undefined
     ? pendingMode
     : (committed.settings.schedules[taskId] ?? 'inherit')
@@ -216,7 +220,7 @@ export function ScheduleNotificationControl(props: ScheduleNotificationControlPr
  * @returns compact pill badge when muted or explicitly enabled over a muted project, else null.
  */
 export function ScheduleNotificationBadge(props: ScheduleNotificationBadgeProps): ReactNode {
-  const { taskId, cwd, sessionId, t } = props
+  const { taskId, workspaceId: explicitWorkspaceId, cwd, sessionId, t } = props
   const committed = props.useCommittedNotifications(snapshot => snapshot)
   const workspaces = props.useWorkspaces(snapshot => snapshot.items)
 
@@ -230,7 +234,7 @@ export function ScheduleNotificationBadge(props: ScheduleNotificationBadgeProps)
     )
   }
   if (mode === 'enabled') {
-    const workspaceId = resolveTaskWorkspaceId(workspaces, cwd, sessionId)
+    const workspaceId = resolveTaskWorkspaceId(workspaces, cwd, sessionId, explicitWorkspaceId)
     if (!resolveWorkspaceNotificationEnabled({ enabled: true, workspaces: committed.settings.workspaces }, workspaceId)) {
       return (
         <span className={css.badge} data-state="forced-on">
