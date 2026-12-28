@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-tool-cordis",
   "description": "Runtime API inspection and optional temporary dynamic plugins for Harness development",
-  "version": "0.4.0-alpha.2",
+  "version": "0.4.0-rc.1",
   "publishConfig": {
     "access": "public"
   },
