@@ -26,4 +26,6 @@ export const DESKTOP_RUNTIME_PATCHES: Readonly<Record<string, DesktopRuntimePatc
 export const DESKTOP_RUNTIME_DEPENDENCY_OVERRIDES: Readonly<Record<string, string>> = {
   // The provider declares ^1.12.0; its patch is qualified against 1.12.0.
   '@earendil-works/pi-ai@^1.12.0': '1.12.0',
+  // OpenTelemetry Core 2.11.0 and Logs 0.222.0 require the API below 1.10.0.
+  '@opentelemetry/api@^1.9.1': '1.9.1',
 }
