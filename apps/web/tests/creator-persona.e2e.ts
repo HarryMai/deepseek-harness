@@ -1,19 +1,21 @@
-/** Creator mode adds its DSH customization intent to the actual model prompt. */
+/** Agent Mode and Creator mode offer different plugin development tools. */
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { expect, it } from 'vitest'
-import type {} from '@deepseek-ai/dsh-token-meter'
 import { fixtureUserPrompts, launchWebScaffold } from './scaffold.ts'
 import { connectFreshWorkspace, newEnglishPage } from './support.ts'
 
-const FIXTURE = fileURLToPath(new URL('../../../snapshots/web/creator-persona/session.v4.jsonl', import.meta.url))
 const CUSTOMIZATION_INTENT = 'You help the user customize DeepSeek Harness itself.'
 
-it('sends the Creator customization intent without taking actions for an ordinary request', async () => {
+it.each([
+  ['ptc', 'creator-persona'],
+  ['cordis', 'creator-dynamic-tools'],
+] as const)('exposes the plugin development tools and persona for %s', async (preset, scenario) => {
+  const fixture = fileURLToPath(new URL(`../../../snapshots/web/${scenario}/session.v4.jsonl`, import.meta.url))
   const scaffold = await launchWebScaffold({
-    replayFixture: FIXTURE, compareReplaySession: true, paceMs: 10,
-    actionCards: true, agentPresets: { default: 'cordis' },
+    replayFixture: fixture, compareReplaySession: true, paceMs: 10,
+    actionCards: true, agentPresets: { default: preset },
   })
   try {
     const browser = await chromium.launch()
@@ -22,7 +24,7 @@ it('sends the Creator customization intent without taking actions for an ordinar
       await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
       await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
       await connectFreshWorkspace(page, scaffold.workspaceCwd)
-      const prompts = fixtureUserPrompts(await readFile(FIXTURE, 'utf8'))
+      const prompts = fixtureUserPrompts(await readFile(fixture, 'utf8'))
       expect(prompts).toHaveLength(1)
       const settled = scaffold.whenTurnSettled()
       const composer = page.locator('[data-composer-input][contenteditable="true"]').last()
@@ -30,27 +32,28 @@ it('sends the Creator customization intent without taking actions for an ordinar
       await composer.press('Enter')
       const sessionId = await settled
       const agent = scaffold.ctx.agents.get(sessionId)
-      if (agent === undefined) throw new Error('Creator persona session is missing')
-      expect(agent.session.header.agentPreset).toBe('cordis')
+      if (agent === undefined) throw new Error('Preset session is missing')
+      expect(agent.session.header.agentPreset).toBe(preset)
       const system = agent.session.deriveMessages().find(message => message.role === 'system')
-      if (system === undefined) throw new Error('Creator request has no system prompt')
+      if (system === undefined) throw new Error('Preset request has no system prompt')
       // Each section is its own text block; adapters join them with blank lines.
       const prompt = system.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n\n')
-      expect(prompt).toMatch(/^You are a coding agent powered by the .+ model\. You help the user customize DeepSeek Harness itself\.$/mu)
-      expect(prompt.split(CUSTOMIZATION_INTENT)).toHaveLength(2)
-      const sharedPrompt = prompt.replace(` ${CUSTOMIZATION_INTENT}`, '')
-      console.info('Creator persona context increment', {
-        utf8Bytes: Buffer.byteLength(prompt) - Buffer.byteLength(sharedPrompt),
-        codePoints: Array.from(prompt).length - Array.from(sharedPrompt).length,
-        heuristicTokens: scaffold.ctx.tokenMeter.estimateMessage(system)
-          - scaffold.ctx.tokenMeter.estimateMessage({ ...system, content: [{ type: 'text', text: sharedPrompt }] }),
-      })
+      if (preset === 'cordis') {
+        expect(prompt.split(CUSTOMIZATION_INTENT)).toHaveLength(2)
+        const assembly = await scaffold.ctx.systemPrompt.assemble({ scope: agent })
+        expect(assembly.tools.map(tool => tool.name)).toEqual(expect.arrayContaining(['cordis_define', 'cordis_run']))
+      } else {
+        expect(prompt).not.toContain(CUSTOMIZATION_INTENT)
+        expect(prompt).toContain('tools.cordis_inspect:')
+        expect(prompt).toContain('tools.plugin_manager:')
+        expect(prompt).not.toContain('tools.cordis_define:')
+      }
       const catalog = agent.session.snapshotEvents().flatMap(event =>
         event.type === 'user/message' && event.data.source.kind === 'skill-catalog'
           ? event.data.source.entries.map(entry => entry.name) : [])
       expect(catalog).toContain('dsh-doc')
-      expect(catalog).not.toContain('official-plugins')
-      expect(catalog).not.toContain('personalized-pages')
+      expect(catalog.includes('official-plugins')).toBe(preset === 'ptc')
+      expect(catalog.includes('personalized-pages')).toBe(preset === 'ptc')
       expect(agent.session.snapshotEvents().filter(event => event.type === 'tool/call')).toEqual([])
       await page.getByText('READY', { exact: true }).waitFor()
     } finally {

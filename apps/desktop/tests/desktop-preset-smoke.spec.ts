@@ -2,19 +2,19 @@ import { describe, expect, it } from 'vitest'
 import { assertDesktopSmokePresetsReady, desktopSmokePresetProblems } from '../scripts/desktop-preset-smoke.mjs'
 
 const readyRoster = {
-  presets: ['standard', 'ptc', 'minimal', 'cordis'].map(id => ({ id, isDefault: id === 'standard' })),
+  presets: ['ptc', 'chat', 'standard', 'minimal', 'cordis'].map(id => ({ id })),
 }
 
 describe('desktop preset smoke guard', () => {
-  it('accepts all four built-in presets when they are ready', () => {
+  it('accepts all five built-in presets when they are ready', () => {
     expect(desktopSmokePresetProblems(readyRoster)).toEqual([])
     expect(() => { assertDesktopSmokePresetsReady(readyRoster) }).not.toThrow()
   })
 
-  it('reports a missing built-in preset', () => {
-    const roster = { presets: readyRoster.presets.filter(row => row.id !== 'cordis') }
-    expect(desktopSmokePresetProblems(roster)).toEqual(['cordis: missing'])
-    expect(() => { assertDesktopSmokePresetsReady(roster) }).toThrow('cordis: missing')
+  it.each(['cordis', 'chat', 'standard', 'minimal'])('reports a missing %s preset', (id) => {
+    const roster = { presets: readyRoster.presets.filter(row => row.id !== id) }
+    expect(desktopSmokePresetProblems(roster)).toEqual([`${id}: missing`])
+    expect(() => { assertDesktopSmokePresetsReady(roster) }).toThrow(`${id}: missing`)
   })
 
   it('reports a preset waiting for subprocess', () => {

@@ -45,7 +45,7 @@ const SETTINGS_SCHEMA = Schema.object({
 
 async function bench(options: { isLoopback?: boolean; rpcCall?: ReturnType<typeof vi.fn> } = {}) {
   const ctx = new Context()
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry).await()
   const locale = new LocaleRuntime(ctx)
   locale.setLocale('zh')
   ctx.provide('locale', locale)
@@ -78,7 +78,7 @@ async function bench(options: { isLoopback?: boolean; rpcCall?: ReturnType<typeo
     api: { settings },
     rpc: { call: rpcCall },
   } as never)
-  await ctx.plugin({ inject: [...settingsInject], apply: settingsApply }).await()
+  await ctx.use({ inject: [...settingsInject], apply: settingsApply }).await()
   return { ctx, locale, rpcCall, slots: ctx.get('slots') as SlotRegistry }
 }
 
@@ -105,7 +105,7 @@ describe('ui-settings-notifications client apply', () => {
     expect(inject).toEqual(['slots', 'locale', 'connection', 'remote', 'configForms'])
     const { ctx, locale, rpcCall, slots } = await bench()
     declareCustomConfigRoot(slots)
-    await ctx.plugin({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply }).await()
 
     const entry = slots.entries('settings.custom-config.item')[0]!
     expect(entry.component).toBe(NotificationsSettingsSection)
@@ -140,7 +140,7 @@ describe('ui-settings-notifications client apply', () => {
   it('handles non-loopback, malformed RPC replies, and RPC exceptions cleanly', async () => {
     const nonLoopback = await bench({ isLoopback: false })
     declareCustomConfigRoot(nonLoopback.slots)
-    await nonLoopback.ctx.plugin({ inject: [...inject], apply }).await()
+    await nonLoopback.ctx.use({ inject: [...inject], apply }).await()
     const nonLoopbackFace = readInjectedFace(nonLoopback.slots)
     await vi.waitFor(() => { expect(nonLoopbackFace.hooks.notificationSettings.getSnapshot().status).toBe('ready') })
     nonLoopbackFace.addChannel()
@@ -157,7 +157,7 @@ describe('ui-settings-notifications client apply', () => {
     const malformedRpc = vi.fn(async () => ({ ok: true, value: { bad: true } }))
     const malformed = await bench({ rpcCall: malformedRpc })
     declareCustomConfigRoot(malformed.slots)
-    await malformed.ctx.plugin({ inject: [...inject], apply }).await()
+    await malformed.ctx.use({ inject: [...inject], apply }).await()
     const malformedFace = readInjectedFace(malformed.slots)
     await vi.waitFor(() => { expect(malformedFace.hooks.notificationSettings.getSnapshot().status).toBe('ready') })
     malformedFace.addChannel()
@@ -174,7 +174,7 @@ describe('ui-settings-notifications client apply', () => {
     const throwingRpc = vi.fn(async () => { throw new Error('network down') })
     const failed = await bench({ rpcCall: throwingRpc })
     declareCustomConfigRoot(failed.slots)
-    await failed.ctx.plugin({ inject: [...inject], apply }).await()
+    await failed.ctx.use({ inject: [...inject], apply }).await()
     const failedFace = readInjectedFace(failed.slots)
     await vi.waitFor(() => { expect(failedFace.hooks.notificationSettings.getSnapshot().status).toBe('ready') })
     failedFace.addChannel()
@@ -203,7 +203,7 @@ describe('ui-settings-notifications client apply', () => {
       notify: menuNotify,
     } as never)
 
-    await ctx.plugin({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply }).await()
 
     expect(slots.entries('schedule.manager.detail.extra')[0]?.component).toBe(ScheduleNotificationControl)
     expect(slots.entries('schedule.tab.detail.extra')[0]?.component).toBe(ScheduleNotificationControl)

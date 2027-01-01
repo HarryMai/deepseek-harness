@@ -121,9 +121,9 @@ function fakeResponse(): {
 }
 
 async function mountConnection(ctx: Context, config?: ConnectionConfig & { cookieMaxAgeDays?: number }) {
-  const connection = ctx.plugin({ inject: [...inject], apply }, config)
+  const connection = ctx.use({ inject: [...inject], apply }, config)
   await connection.await()
-  const token = ctx.plugin(Token, { cookieMaxAgeDays: config?.cookieMaxAgeDays ?? 30 })
+  const token = ctx.use(Token, { cookieMaxAgeDays: config?.cookieMaxAgeDays ?? 30 })
   await token.await()
   return {
     await: async () => {},
@@ -226,7 +226,7 @@ describe('connection node half', () => {
   it('runs request admission after authentication and removes it with its owning fiber', async () => {
     const { ctx, routes, dispose } = await mounted()
     let admitted = 0
-    const guard = ctx.plugin({ apply(owner: Context) {
+    const guard = ctx.use({ apply(owner: Context) {
       owner.on('connection/request', async (_request, response) => {
         admitted++
         response.writeHead(503)
@@ -311,7 +311,7 @@ describe('connection node half', () => {
     try {
       await fiber.await()
       const connection = ctx.get('connection') as HostConnectionHandle
-      const web = ctx.plugin((webCtx) => {
+      const web = ctx.use((webCtx) => {
         webCtx.provide('webServer', fakeHttpServer(ctx, routes, upgrades, '10.1.2.3') as WebServer)
       })
       try {
@@ -616,12 +616,12 @@ describe('connection node half', () => {
     const routes: WebRoute[] = []
     provideBrowserCredentials(ctx)
     const connectionFiber = await mountConnection(ctx)
-    const caller = ctx.plugin((callerCtx) => {
+    const caller = ctx.use((callerCtx) => {
       callerCtx.inject(['connection'], (connectionCtx) => {
         connectionCtx.connection.rpc.handle('/rpc', async () => ({ ok: true, value: null }))
       })
     })
-    const mountWebServer = () => ctx.plugin((serverCtx) => {
+    const mountWebServer = () => ctx.use((serverCtx) => {
       serverCtx.provide('webServer', fakeHttpServer(ctx, routes, []) as WebServer)
     })
     let server: { dispose: () => Promise<void> } | undefined

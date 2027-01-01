@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-编写插件代码前查询 Host 和 Client 的运行时 API；组合启用时，还可使用临时的动态生命周期工具。标准模式和 SDK profile 提供检查工具；创造模式还提供动态工具与负责持久化 profile 变更的 Plugin Manager。检查注册表和 Host provider 由 Cordis host runner 提供；浏览器查询需要已连接的页面。
+编写插件代码前查询 Host 和 Client 的运行时 API；组合启用时，还可使用临时的动态生命周期工具。智能体模式、传统模式和默认 SDK profile 提供检查工具；创造模式还提供动态工具与负责持久化 profile 变更的 Plugin Manager。检查注册表和 Host provider 由 Cordis host runner 提供；浏览器查询需要已连接的页面。
 
 ## 目录
 
@@ -25,9 +25,9 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-标准模式和 SDK profile 包含 `cordis_inspect`；创造模式还包含动态工具。其他组合需要在宿主组合里挂载一次 `@deepseek-ai/dsh-cordis-host-runner`，它提供 `cordisInspect` 并注册 [Host provider](../cordis-host-runner/README.zh.md#host-inspect-providers)；再在每个要暴露工具的 agent preset 里挂载 `@deepseek-ai/dsh-tool-cordis`。通过 [Plugin Manager](../../boot/plugin-manager/README.zh.md) 安装包含持久插件代码或 MCP 配置的组合包。
+智能体模式、传统模式和默认 SDK profile 包含 `cordis_inspect`；创造模式还包含动态工具。其他组合需要在宿主组合里挂载一次 `@deepseek-ai/dsh-cordis-host-runner`，它提供 `cordisInspect` 并注册 [Host provider](../cordis-host-runner/README.zh.md#host-inspect-providers)；再在每个要暴露工具的 agent preset 里挂载 `@deepseek-ai/dsh-tool-cordis`。通过 [Plugin Manager](../../boot/plugin-manager/README.zh.md) 安装包含持久插件代码或 MCP 配置的组合包。
 
-启用 `dynamic` 时，旧版检查工具仍可使用。如果组合还提供 `dynamicCordisRunner` 和 `systemPrompt`，会话可以定义并运行临时的模型编写工具、服务或浏览器 UI，而无需将其变为仓库插件。`dynamic` 默认为 `true`；随发行版提供的标准 preset 将其设为 `false`。
+启用 `dynamic` 时，旧版检查工具仍可使用。如果组合还提供 `dynamicCordisRunner` 和 `systemPrompt`，会话可以定义并运行临时的模型编写工具、服务或浏览器 UI，而无需将其变为仓库插件。`dynamic` 默认为 `true`；`ptc`、`standard` 预设和默认 SDK profile 将其设为 `false`。
 
 结构化参数仍应保持结构化：调用方将 `cordis_inspect.query.input`、`cordis_inspect_query.input`、`cordis_define.plugin` 和 `cordis_define.code` 作为 JSON 对象传入，而不是 JSON 文本。运行时不会改写本来就合法的普通字符串。若模型误把 Cordis 方法或 Define 字段所需的对象写成 JSON 文本，Cordis 边界只有在解码结果通过该字段精确声明的 schema 时才接受它；格式错误或不匹配的文本会报告原有校验失败，或报告该 Define 字段专属的错误。
 
@@ -92,11 +92,11 @@ kind: "package-reference"
 
 #### 模型所见
 
-[工具目录](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-cordis) 描述检查工具和生命周期工具。prompt 段落指导模型先检查再编写，并保留 Define 字段的 JSON 文本兼容规则。在 `standard` 和 `cordis` preset 中，首轮 skill catalog 携带随附的 `dsh-doc` 技能的描述，该技能覆盖关于 DSH 的问题，以及构建或修改 DSH 插件、MCP 连接和 agent preset 的请求；其参考资料覆盖 Plugin Manager、MCP 设置、Client 打包和 slot 注册。查询结果包含所请求的 API 声明、当前工具 schema、带 Config 状态的运行中 entry 目录，单个 entry 投影后的 Config JSON Schema，或当前运行的 DSH 版本。
+[工具目录](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-cordis) 描述检查工具和生命周期工具。prompt 段落指导模型先检查再编写，并保留 Define 字段的 JSON 文本兼容规则。在 `ptc`、`standard` 和 `cordis` 预设中，首轮 skill catalog 携带随附的 `dsh-doc` 技能的描述，该技能覆盖关于 DSH 的问题，以及构建或修改 DSH 插件、MCP 连接和 agent preset 的请求；其参考资料覆盖 Plugin Manager、MCP 设置、Client 打包和 slot 注册。查询结果包含所请求的 API 声明、当前工具 schema、带 Config 状态的运行中 entry 目录，单个 entry 投影后的 Config JSON Schema，或当前运行的 DSH 版本。
 
 #### Token 影响
 
-标准模式、创造模式和 SDK profile 都向模型请求提供检查工具；创造模式还提供动态插件工具 schema 和指南。查询结果追加到转录中；精确查询避免加载无关声明。
+智能体模式通过 `run_code` 提供 `cordis_inspect`。传统模式、创造模式和默认 SDK profile 将它作为原生工具。创造模式还提供动态插件工具 schema 和指南。查询结果追加到转录中；精确查询避免加载无关声明。
 
 #### KV Cache 影响
 

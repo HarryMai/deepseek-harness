@@ -27,20 +27,20 @@ id: 2026-10-07-cordis-message-attribution
 baseline: false
 changes:
   - root: "event:agent/inbox/spliced"
-    previous: "2026-11-25-latest-reminder-source"
-    after: "0ddf05f850d3cd172212760687cb5c1d71495ec2e0665353be3a1221b33018a6"
+    previous: "2026-12-16-browser-screenshot-css-viewport"
+    after: "e01109a7c3e716869ab81f0161f2f2906e61aa37294289fd7459d03aaac29bb5"
     decision: same-version
   - root: "event:developer/message"
-    previous: "2026-11-25-latest-reminder-source"
-    after: "6a8156fd1061b930420dbccb1c7172be85ee0a542beb90d8d8e409d9a886031d"
+    previous: "2026-12-16-browser-screenshot-css-viewport"
+    after: "a98a7c3570e583e203e15c8578d4e16f4b490565e1efe82be87fdb158bf18d1a"
     decision: same-version
   - root: "event:session/title-llm-request"
-    previous: "2026-11-25-latest-reminder-source"
-    after: "b14d2097554391ecc1093c4fd38a213e1ae1a913bafa13b2cb72421c48862263"
+    previous: "2026-12-16-browser-screenshot-css-viewport"
+    after: "5dda39b7fc177117837a59d9ae16b1a27088a6d11467e29a9e56a7172d04e7a8"
     decision: same-version
   - root: "event:user/message"
-    previous: "2026-11-25-latest-reminder-source"
-    after: "45265c40b26b4417dc68518b83dccc0ab83ec3b25917745c719e51424604bb90"
+    previous: "2026-12-16-browser-screenshot-css-viewport"
+    after: "743d81e247838d39df06111974c5cbc7a11c822bdf1bd6af6ecb8821be8fb1bd"
     decision: same-version
 ```
 

@@ -294,7 +294,7 @@ export class McpClientSettingsGroup {
 
   /** Reconcile MCP client instances for a single live agent session. */
   private async reconcileAgent(agent: Agent): Promise<void> {
-    if (this.stopped || this.ctx.fiber.uid === null) return
+    if (this.stopped || this.ctx.fiber.isDisposed) return
     const settings: McpSettings = {
       enabled: this.config.enabled.get(),
       servers: this.config.servers.get(),
@@ -340,7 +340,7 @@ export class McpClientSettingsGroup {
     for (const [id, { entry, signature }] of nextEntries.entries()) {
       if (serverInstances.has(id)) continue
       try {
-        const fiber = await agent.ctx.plugin(plugin as never, entry.config as never)
+        const fiber = await agent.ctx.use(plugin as never, entry.config as never)
         serverInstances.set(id, { signature, fiber })
       } catch (error: unknown) {
         this.ctx.logger.warn(`mcp-client settings: could not mount ${id} on session ${agent.id}`)
@@ -363,14 +363,14 @@ export class McpClientSettingsGroup {
   /** Queue reconciliation across all live sessions, containing failure to this optional integration. */
   private enqueue(): Promise<void> {
     const task = this.tail.then(async () => {
-      if (this.stopped || this.ctx.fiber.uid === null) return
+      if (this.stopped || this.ctx.fiber.isDisposed) return
       const agents = this.collectLiveAgents()
       for (const agent of agents) {
         await this.reconcileAgent(agent)
       }
     })
     this.tail = task.catch((error: unknown) => {
-      if (this.stopped || this.ctx.fiber.uid === null) return
+      if (this.stopped || this.ctx.fiber.isDisposed) return
       this.ctx.logger.warn('mcp-client settings: could not apply saved MCP servers')
       this.ctx.logger.warn(error)
     })

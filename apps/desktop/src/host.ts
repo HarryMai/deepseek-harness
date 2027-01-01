@@ -3,11 +3,12 @@
 
 /* v8 ignore file -- the desktop smoke launches this process through its built entry. */
 
+import type { WebEntryUrl } from '@deepseek-ai/dsh-host-webserver'
 import { runWebProfile } from '@deepseek-ai/dsh/desktop-host'
 import {
   authenticatedWebServerUrl,
   isDesktopHostShutdown,
-  resolveDesktopBrowserAuthenticator,
+  webServerUrl,
   resolveDesktopWebServer,
   type DesktopHostMessage,
 } from './runtime.ts'
@@ -43,10 +44,11 @@ try {
   if (shutdownRequest.received) {
     stop()
   } else {
-    const entries = [...ctx.loader.entries()]
-    const server = resolveDesktopWebServer(entries)
-    const authentication = resolveDesktopBrowserAuthenticator(entries)
-    send({ type: 'ready', url: authenticatedWebServerUrl(server, authentication) })
+    const server = resolveDesktopWebServer(ctx.loader.entries())
+    const baseUrl = webServerUrl(server.host, server.port)
+    const entries: WebEntryUrl[] = []
+    ctx.emit('webserver/entry-url', baseUrl, entries)
+    send({ type: 'ready', url: authenticatedWebServerUrl(baseUrl, entries) })
   }
 } catch (error) {
   const message = error instanceof Error ? error.message : String(error)

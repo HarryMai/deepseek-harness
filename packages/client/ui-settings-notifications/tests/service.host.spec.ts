@@ -118,7 +118,7 @@ async function mountService(
       super(pluginCtx, pluginConfig, { fetch: fetchMock })
     }
   }
-  const fiber = root.plugin(TestNotificationsService, config)
+  const fiber = root.use(TestNotificationsService, config)
   await fiber.await()
   const mounted = root.get('customerNotifications')
   if (mounted === undefined) throw new Error('customerNotifications service not provided')

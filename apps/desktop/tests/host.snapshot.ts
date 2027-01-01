@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
 import type { DesktopHostMessage } from '../src/runtime.ts'
 
-const hostEntry = fileURLToPath(new URL('../lib/host.js', import.meta.url))
+const hostEntry = fileURLToPath(new URL('../lib/types/host.js', import.meta.url))
 
 function waitForMessage(child: ChildProcess): Promise<DesktopHostMessage> {
   return new Promise((resolve, reject) => {
@@ -44,6 +44,11 @@ it('boots and disposes the built Web profile through the desktop Host boundary',
   try {
     const message = await waitForMessage(child)
     if (message.type === 'error') throw new Error(message.message)
+    for (const path of ['/mcp-settings/test', '/customer-notifications/test']) {
+      const probe = await fetch(new URL(path, message.url), { method: 'POST' })
+      expect(probe.status, path).toBe(401)
+      await probe.body?.cancel()
+    }
     const launch = await fetch(message.url, { redirect: 'manual' })
     const location = launch.headers.get('location')
     const cookie = launch.headers.get('set-cookie')?.split(';', 1)[0]

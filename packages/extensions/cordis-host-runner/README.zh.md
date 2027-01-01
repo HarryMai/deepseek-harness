@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-需要检查注册表及其 Host 提供方，或需要动态包生命周期时，在 Host 组合中挂载一次此插件。浏览器生命周期消费者还需要 Client runner 和 UI 包。内置 Standard 模式提供检查；Creator 还提供临时动态包的模型工具。
+需要检查注册表及其 Host 提供方，或需要动态包生命周期时，在 Host 组合中挂载一次此插件。浏览器生命周期消费者还需要 Client runner 和 UI 包。智能体模式和传统模式提供检查。创造模式还提供临时动态包的模型工具。
 
 ### Inspect 输入路由
 

@@ -1,6 +1,7 @@
 /** Shared, Electron-free decisions for the desktop launcher and Host child. */
 
 import { join, win32 } from 'node:path'
+import type { WebEntryUrl } from '@deepseek-ai/dsh-host-webserver'
 
 /** Environment key carrying the Node executable that launched the Electron shell. */
 export const DESKTOP_NODE_EXECUTABLE = 'DSH_DESKTOP_NODE_EXECUTABLE'
@@ -32,12 +33,6 @@ export type DesktopHostMessage = DesktopHostReady | DesktopHostError
 export interface DesktopWebServer {
   readonly host: string
   readonly port: number
-}
-
-/** Supplies the one-time URL used to establish a browser session. */
-export interface DesktopBrowserAuthenticator {
-  /** Add this Host process's browser-authentication input to an application URL. */
-  authenticatedUrl(baseUrl: string): string
 }
 
 /** Loader entry fields used to find an isolated WebServer provider. */
@@ -152,16 +147,22 @@ export function webServerUrl(host: string, port: number): string {
 }
 
 /**
- * Build the Desktop renderer URL through the Host's one-time browser authentication exchange.
- * @param server - Bound WebServer values owned by the Host child.
- * @param authentication - Connection service that mints the process-scoped launch URL.
- * @returns Reachable loopback URL that establishes the Electron session before loading the app.
+ * Select the Token login URL for the bound Desktop server.
+ * @param baseUrl - Loopback application URL advertised to authentication providers.
+ * @param entries - URLs contributed by webserver/entry-url listeners.
+ * @returns The unique eligible Token entry for this application.
+ * @throws When the profile has no matching entry or several providers offer one.
  */
-export function authenticatedWebServerUrl(
-  server: DesktopWebServer,
-  authentication: DesktopBrowserAuthenticator,
-): string {
-  return authentication.authenticatedUrl(webServerUrl(server.host, server.port))
+export function authenticatedWebServerUrl(baseUrl: string, entries: readonly WebEntryUrl[]): string {
+  const base = new URL(baseUrl)
+  const [match, duplicate] = entries.filter((entry) => {
+    if (!entry.open) return false
+    const url = new URL(entry.url)
+    const tokens = url.searchParams.getAll('token')
+    return url.origin === base.origin && url.pathname === base.pathname && tokens.length === 1 && Boolean(tokens[0])
+  })
+  if (!match || duplicate) throw new Error('desktop host: expected one Token login URL for the bound Web server')
+  return match.url
 }
 
 /**
@@ -181,26 +182,6 @@ export function resolveDesktopWebServer(entries: Iterable<DesktopLoaderEntry>): 
     break
   }
   throw new Error('desktop host: settled Web profile has no bound webserver entry')
-}
-
-/**
- * Find the browser-authentication service on its Loader entry context.
- * @param entries - Settled Loader entries from the Web profile.
- * @returns The service that mints the Host child's one-time browser URL.
- */
-export function resolveDesktopBrowserAuthenticator(
-  entries: Iterable<DesktopLoaderEntry>,
-): DesktopBrowserAuthenticator {
-  for (const entry of entries) {
-    if (entry.options.id !== 'connection') continue
-    const candidate = entry.ctx.get('connection')
-    if (typeof candidate === 'object' && candidate !== null
-      && typeof (candidate as { authenticatedUrl?: unknown }).authenticatedUrl === 'function') {
-      return candidate as DesktopBrowserAuthenticator
-    }
-    break
-  }
-  throw new Error('desktop host: settled Web profile has no browser authentication entry')
 }
 
 /**

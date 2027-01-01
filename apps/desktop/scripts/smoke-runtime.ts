@@ -111,7 +111,7 @@ export function apply(ctx) {
   ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/desktop-smoke-presets',
     async handler(_request, response) {
       try {
-        const roster = await ctx.agentPresets.remoteExportList()
+        const roster = { presets: await ctx.agentPresets.list() }
         assertDesktopSmokePresetsReady(roster)
         response.end(JSON.stringify(roster))
       } catch (error) {
@@ -199,6 +199,11 @@ export function apply(ctx) {
       timer = setTimeout(() => { reject(new Error('desktop runtime: Host readiness exceeded 120 seconds')) }, 120_000)
     })])
     clearTimeout(timer)
+    for (const path of ['/mcp-settings/test', '/customer-notifications/test']) {
+      const probe = await fetch(new URL(path, ready.url), { method: 'POST', signal: AbortSignal.timeout(10_000) })
+      await probe.body?.cancel()
+      if (probe.status !== 401) throw new Error(`desktop runtime: unauthenticated ${path} returned ${String(probe.status)}`)
+    }
     const cookie = ready.authenticationCookie
     const response = await fetch(new URL('/', ready.url), { headers: { cookie } })
     if (response.status !== 200 || !(await response.text()).includes('<html')) {

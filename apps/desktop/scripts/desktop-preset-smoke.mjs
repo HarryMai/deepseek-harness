@@ -1,10 +1,10 @@
 /** Validate the built-in preset roster returned by a real Desktop Host. */
 
-export const DESKTOP_SMOKE_PRESET_IDS = Object.freeze(['standard', 'ptc', 'minimal', 'cordis'])
+export const DESKTOP_SMOKE_PRESET_IDS = Object.freeze(['ptc', 'chat', 'standard', 'minimal', 'cordis'])
 
 /**
- * Find missing or unusable built-in presets in a remote roster.
- * @param {unknown} roster - The response returned by `agentPresets.remoteExportList()`.
+ * Find missing or unusable built-in presets, including hidden modes.
+ * @param {unknown} roster - The complete list returned by `agentPresets.list()` under `presets`.
  * @returns {string[]} One diagnostic for every missing or broken required preset.
  */
 export const desktopSmokePresetProblems = (roster) => {
@@ -30,7 +30,7 @@ export const desktopSmokePresetProblems = (roster) => {
 
 /**
  * Require every built-in preset to be present and usable.
- * @param {unknown} roster - The response returned by `agentPresets.remoteExportList()`.
+ * @param {unknown} roster - The complete list returned by `agentPresets.list()` under `presets`.
  * @throws When a required preset is missing, broken, or the response is malformed.
  */
 export const assertDesktopSmokePresetsReady = (roster) => {

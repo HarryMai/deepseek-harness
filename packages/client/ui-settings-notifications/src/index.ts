@@ -580,7 +580,7 @@ export class CustomerNotificationsService extends Service {
   }
 
   private notify(kind: NotificationEventKind, message: PushMessage, scope: NotificationScope): void {
-    if (this.stopped || this.ctx.fiber.uid === null) return
+    if (this.stopped || this.ctx.fiber.isDisposed) return
     const settings = this.currentSettings()
     if (!settings.enabled || !settings.events[kind]) return
 

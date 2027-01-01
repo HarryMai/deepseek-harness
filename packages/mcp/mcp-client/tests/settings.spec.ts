@@ -53,7 +53,7 @@ const emptyInbox: Inbox = {
 }
 
 async function createMockAgent(ctx: Context, id: string, sessionCwd?: string, seed?: ReturnType<Session['snapshotEvents']>): Promise<Agent> {
-  if (ctx.get('sessionData') === undefined) await ctx.plugin(MemorySessionDataService)
+  if (ctx.get('sessionData') === undefined) await ctx.use(MemorySessionDataService)
   const holder: { ctx?: Context } = {}
   const sessionId = SessionId(id)
   const session = await createUnpublishedSession(ctx, {
@@ -318,10 +318,10 @@ describe('mcp-client settings configuration', () => {
     await mkdir(moved)
     const events: DynamicEvents = { started: [], stopped: [] }
     const { ctx } = await bootManager(directory, events)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(SessionProjections)
-    await ctx.plugin(LocalFileSystem, { cwd: directory })
-    await ctx.plugin(WorkingDirectory, { defaultDirectory: directory })
+    await ctx.use(SystemPrompt)
+    await ctx.use(SessionProjections)
+    await ctx.use(LocalFileSystem, { cwd: directory })
+    await ctx.use(WorkingDirectory, { defaultDirectory: directory })
 
     const first = { enabled: true, transport: 'stdio' as const, serverName: 'first', command: 'first', args: [], cwd: '/fallback', url: '' }
     const second = { enabled: true, transport: 'stdio' as const, serverName: 'second', command: 'second', args: [], cwd: '/fallback', url: '' }

@@ -26,7 +26,7 @@ const SETTINGS_SCHEMA = Schema.object({
 
 async function bench() {
   const ctx = new Context()
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry).await()
   const locale = new LocaleRuntime(ctx)
   locale.setLocale('zh')
   ctx.provide('locale', locale)
@@ -57,7 +57,7 @@ async function bench() {
     isLoopback: true,
     api: { settings },
   } as never)
-  await ctx.plugin({ inject: [...settingsInject], apply: settingsApply }).await()
+  await ctx.use({ inject: [...settingsInject], apply: settingsApply }).await()
   return { ctx, locale, slots: ctx.get('slots') as SlotRegistry }
 }
 
@@ -76,7 +76,7 @@ describe('ui-settings-mcp apply', () => {
   it('registers a Chinese Custom Configuration tab at the same Settings level as Models and Agent Presets', async () => {
     const { ctx, slots } = await bench()
     declareRoot(slots)
-    await ctx.plugin({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply }).await()
 
     const entry = slots.entries('settings.section')[0]!
     expect(entry.component).toBe(McpSettingsSection)
@@ -94,7 +94,7 @@ describe('ui-settings-mcp apply', () => {
 
   it('registers after the Settings slot declaration arrives and removes the tab on teardown', async () => {
     const { ctx, slots } = await bench()
-    const fiber = ctx.plugin({ inject: [...inject], apply })
+    const fiber = ctx.use({ inject: [...inject], apply })
     await fiber.await()
     expect(slots.entries('settings.section')).toEqual([])
 
@@ -108,7 +108,7 @@ describe('ui-settings-mcp apply', () => {
   it('declares settings.custom-config.item child slot and projects registered custom tabs', async () => {
     const { ctx, locale, slots } = await bench()
     declareRoot(slots)
-    await ctx.plugin({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply }).await()
 
     const entry = slots.entries('settings.section')[0]!
     const face = (entry.inject as never as () => McpSettingsSectionInjected)()

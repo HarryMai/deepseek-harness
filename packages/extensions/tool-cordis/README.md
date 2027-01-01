@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Inspect Host and Client runtime APIs before writing plugin code, and use temporary dynamic lifecycle tools when the composition enables them. Standard mode and the SDK profile expose inspection; Creator mode also provides the dynamic tools alongside Plugin Manager, which owns persistent profile changes. The Cordis host runner supplies the inspection registry and the Host providers; browser queries need a connected page.
+Inspect Host and Client runtime APIs before writing plugin code, and use temporary dynamic lifecycle tools when the composition enables them. Agent Mode, Legacy mode and the default SDK profile expose inspection; Creator mode also provides the dynamic tools alongside Plugin Manager, which owns persistent profile changes. The Cordis host runner supplies the inspection registry and the Host providers; browser queries need a connected page.
 
 ## Table of Contents
 
@@ -25,9 +25,9 @@ Inspect Host and Client runtime APIs before writing plugin code, and use tempora
 <a id="use-this-package"></a>
 ## Use this package
 
-Standard mode and the SDK profile include `cordis_inspect`; Creator mode also includes the dynamic toolset. Other compositions mount `@deepseek-ai/dsh-cordis-host-runner` once in the host composition, which provides `cordisInspect` and registers the [Host providers](../cordis-host-runner/README.md#host-inspect-providers), and mount `@deepseek-ai/dsh-tool-cordis` in each agent preset that exposes the tools. Use [Plugin Manager](../../boot/plugin-manager/README.md) to install bundles containing persistent plugin code or MCP configuration.
+Agent Mode, Legacy mode and the default SDK profile include `cordis_inspect`; Creator mode also includes the dynamic toolset. Other compositions mount `@deepseek-ai/dsh-cordis-host-runner` once in the host composition, which provides `cordisInspect` and registers the [Host providers](../cordis-host-runner/README.md#host-inspect-providers), and mount `@deepseek-ai/dsh-tool-cordis` in each agent preset that exposes the tools. Use [Plugin Manager](../../boot/plugin-manager/README.md) to install bundles containing persistent plugin code or MCP configuration.
 
-When `dynamic` is enabled, the earlier inspection tools remain available. If the composition also provides `dynamicCordisRunner` and `systemPrompt`, a session can define and run a temporary model-written tool, service, or browser UI without making it a repository plugin. `dynamic` defaults to `true`; the shipped Standard preset sets it to `false`.
+When `dynamic` is enabled, the earlier inspection tools remain available. If the composition also provides `dynamicCordisRunner` and `systemPrompt`, a session can define and run a temporary model-written tool, service, or browser UI without making it a repository plugin. `dynamic` defaults to `true`; the `ptc` and `standard` presets and the default SDK profile set it to `false`.
 
 Structured arguments remain structured: callers send `cordis_inspect.query.input`, `cordis_inspect_query.input`, `cordis_define.plugin`, and `cordis_define.code` as JSON objects rather than JSON text. The runtime preserves a valid ordinary string unchanged. If a model accidentally sends JSON text where a Cordis method or Define field requires an object, the Cordis boundary accepts it only when decoding it produces a value that passes the exact declared schema; malformed or mismatched text reports the original validation failure or a field-specific Define error.
 
@@ -92,11 +92,11 @@ Instruction messages record producer attribution in `source`. Readers preserve t
 
 #### What the model sees
 
-The [tool catalog](../../../docs/tool-catalog.md#deepseek-aidsh-tool-cordis) describes the inspection and lifecycle tools. The prompt section directs model calls to Inspect before writing and preserves the JSON-text compatibility rule for Define fields. In the `standard` and `cordis` presets, the first-turn skill catalog carries the description of the shipped `dsh-doc` skill, which covers questions about DSH and requests to build or change DSH plugins, MCP connections, and agent presets; its references cover Plugin Manager, MCP setup, Client packaging, and slot registration. Query results contain the requested API declarations, live tool schemas, the live entry directory with Config status, one entry's projected Config JSON Schema, or the running DSH version.
+The [tool catalog](../../../docs/tool-catalog.md#deepseek-aidsh-tool-cordis) describes the inspection and lifecycle tools. The prompt section directs model calls to Inspect before writing and preserves the JSON-text compatibility rule for Define fields. In the `ptc`, `standard` and `cordis` presets, the first-turn skill catalog carries the description of the shipped `dsh-doc` skill, which covers questions about DSH and requests to build or change DSH plugins, MCP connections, and agent presets; its references cover Plugin Manager, MCP setup, Client packaging, and slot registration. Query results contain the requested API declarations, live tool schemas, the live entry directory with Config status, one entry's projected Config JSON Schema, or the running DSH version.
 
 #### Token effect
 
-Inspection enters model requests in Standard mode, Creator mode, and the SDK profile; Creator also contributes dynamic-plugin tool schemas and guidance. Query results append to the transcript; exact queries avoid loading unrelated declarations.
+Agent Mode exposes `cordis_inspect` through `run_code`. Legacy mode, Creator mode and the default SDK profile expose it as a native tool. Creator also contributes dynamic plugin tool schemas and guidance. Query results append to the transcript; exact queries avoid loading unrelated declarations.
 
 #### KV Cache effect
 

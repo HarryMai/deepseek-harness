@@ -28,7 +28,7 @@ describe('mcp-client one-shot settings probe', () => {
     const handle = vi.fn(() => () => {})
     ctx.provide('connection', { rpc: { handle } } as never)
     try {
-      await ctx.plugin({ name: 'mcp-settings-probe-test', apply }, {})
+      await ctx.use({ name: 'mcp-settings-probe-test', apply }, {})
       expect(handle).toHaveBeenCalledWith('/mcp-settings', expect.any(Function), { access: 'owner-loopback' })
     } finally {
       await ctx.fiber.dispose()

@@ -12,6 +12,8 @@ import type { DesktopRelease } from '../src/release.ts'
 import { developmentRuntimeDirectory, resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
 import { prepareDevelopmentProject } from './development-project.ts'
 import { prepareDevelopmentApp } from './development-app.ts'
+import { prepareDevelopmentElectron } from './development-electron.ts'
+import { isFocusPatchSupported } from '../packaging/electron-focus-patch/patch.ts'
 import { prepareDevelopmentState } from './development-state.ts'
 import { nativeBuildEnvironment } from './native-package-builds.mjs'
 import { preparePrimaryRuntime } from './prepare-primary-runtime.ts'
@@ -153,10 +155,7 @@ export function resolveDevelopmentLaunch(
   }
 }
 
-async function launchElectron(projectDir: string, mode: DesktopDevelopmentLaunchMode): Promise<void> {
-  const require = createRequire(import.meta.url)
-  const electron: unknown = require('electron')
-  if (typeof electron !== 'string') throw new Error('desktop development: electron executable is unavailable')
+async function launchElectron(electron: string, arch: string, projectDir: string, mode: DesktopDevelopmentLaunchMode): Promise<void> {
   const launch = resolveDevelopmentLaunch(mode, projectDir)
   console.log(`desktop development: DSH_HOME=${launch.home}`)
   if (launch.userData !== undefined) console.log(`desktop development: userData=${launch.userData}`)
@@ -170,6 +169,7 @@ async function launchElectron(projectDir: string, mode: DesktopDevelopmentLaunch
     const hostPort = debugPort('DSH_DESKTOP_HOST_INSPECT_PORT', 9230)
     const executable = prepareDevelopmentApp({
       electron,
+      arch,
       appRoot: APP_ROOT,
       directory: DEVELOPMENT_ROOT,
       home: launch.home,
@@ -182,7 +182,13 @@ async function launchElectron(projectDir: string, mode: DesktopDevelopmentLaunch
     await run(executable, [], APP_ROOT, launch.environment)
     return
   }
-  await run(electron, launch.arguments, APP_ROOT, launch.environment)
+  const runtime = mode === 'isolated' && isFocusPatchSupported(process.platform, arch)
+    ? prepareDevelopmentElectron({ electron, directory: DEVELOPMENT_ROOT, platform: process.platform, arch })
+    : electron
+  if (mode === 'isolated' && runtime === electron) {
+    console.warn(`desktop development: no focus patch for ${process.platform}/${arch}; the development runtime keeps stock focus routing`)
+  }
+  await run(runtime, launch.arguments, APP_ROOT, launch.environment)
 }
 
 /**
@@ -222,12 +228,19 @@ export async function main(): Promise<void> {
   }
   const version = packageVersion(join(APP_ROOT, 'package.json'), 'desktop package')
   const pnpmVersion = packageVersion(join(APP_ROOT, 'node_modules', 'pnpm', 'package.json'), 'pnpm package')
+  const electron: unknown = createRequire(import.meta.url)('electron')
+  if (typeof electron !== 'string') throw new Error('desktop development: electron executable is unavailable')
+  // Under Rosetta, x64 Node can launch an arm64 Electron.
+  const [nodeVersion, arch, extra] = execFileSync(electron, ['-p', 'process.versions.node + " " + process.arch'],
+    { encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }).trim().split(' ')
+  if (!nodeVersion || !arch || extra !== undefined) {
+    throw new Error(`desktop development: cannot determine the Node version and architecture of ${electron}`)
+  }
   const release: DesktopRelease = {
     schemaVersion: 1,
     version,
     hostProtocolVersion: DESKTOP_HOST_PROTOCOL_VERSION,
-    nodeVersion: execFileSync(createRequire(import.meta.url)('electron') as string, ['-p', 'process.versions.node'],
-      { encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }).trim(),
+    nodeVersion,
     pnpmVersion,
   }
   const mode = values.compatibility ? 'compatibility' : 'isolated'
@@ -242,7 +255,7 @@ export async function main(): Promise<void> {
       target: resolveDesktopBuildTarget(),
     })
     await preparePrimaryRuntime()
-    await launchElectron(projectDir, mode)
+    await launchElectron(electron, arch, projectDir, mode)
   } finally {
     if (mode === 'compatibility') rmSync(projectDir, { recursive: true, force: true })
   }

@@ -39,7 +39,7 @@ const loadedSkills = [
   { name: 'office', bytes: 1317 },
 ]
 
-it('uses the private readiness Cookie for every packaged runtime HTTP probe', async () => {
+it('requires authentication on settings probes and uses the readiness cookie for packaged runtime checks', async () => {
   const root = mkdtempSync(join(tmpdir(), 'dsh-smoke-auth-'))
   const ctx = new Context()
   onTestFinished(async () => {
@@ -59,9 +59,9 @@ it('uses the private readiness Cookie for every packaged runtime HTTP probe', as
   }))
   const secret = Buffer.alloc(32, 7).toString('base64url')
   const cookie = `dsh-desktop-session=${secret}`
-  await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 }).await()
-  await ctx.plugin(Connection).await()
-  await ctx.plugin(DesktopAuthentication, { readSecret: () => secret }).await()
+  await ctx.use(WebServer, { host: '127.0.0.1', port: 0 }).await()
+  await ctx.use(Connection).await()
+  await ctx.use(DesktopAuthentication, { readSecret: () => secret }).await()
   const requests: { path: string | undefined; cookie: string | undefined }[] = []
   ctx.on('webserver/request', async (request, _response, next) => {
     requests.push({ path: request.url, cookie: request.headers.cookie })
@@ -72,6 +72,9 @@ it('uses the private readiness Cookie for every packaged runtime HTTP probe', as
       const path = request.url
       if (path === '/') response.end('<html>packaged fixture</html>')
       else if (path === '/desktop-smoke') response.end('plugin route ready')
+      else if (path === '/desktop-smoke-presets') response.end(JSON.stringify({
+        presets: ['ptc', 'chat', 'standard', 'minimal', 'cordis'].map(id => ({ id })),
+      }))
       else if (path === '/desktop-smoke-install') response.end('{}')
       else if (path === '/desktop-smoke-installed') response.end('installed plugin ready')
       else if (path === '/desktop-smoke-skills') response.end(JSON.stringify(loadedSkills))
@@ -106,11 +109,13 @@ it('uses the private readiness Cookie for every packaged runtime HTTP probe', as
   vi.spyOn(console, 'log').mockImplementation(() => {})
   await smokeDesktopRuntime(join(root, 'payload'), process.execPath, runtime, {}, resources)
   expect(requests.map(request => request.path)).toEqual([
-    '/', '/desktop-smoke', '/desktop-smoke-install', '/desktop-smoke-installed', '/desktop-smoke-skills',
+    '/mcp-settings/test', '/customer-notifications/test',
+    '/', '/desktop-smoke', '/desktop-smoke-presets', '/desktop-smoke-install', '/desktop-smoke-installed', '/desktop-smoke-skills',
     '/desktop-smoke-office/docx', '/desktop-smoke-office/xlsx', '/desktop-smoke-office/pptx',
     '/desktop-smoke-office-operations/docx', '/desktop-smoke-office-operations/xlsx', '/desktop-smoke-office-operations/pptx',
   ])
-  expect(requests.every(request => request.cookie === cookie)).toBe(true)
+  expect(requests.slice(0, 2).every(request => request.cookie === undefined)).toBe(true)
+  expect(requests.slice(2).every(request => request.cookie === cookie)).toBe(true)
   expect(boundary.stop).toHaveBeenCalledOnce()
   expect(smokeHome).toBeDefined()
   expect(existsSync(smokeHome!)).toBe(false)

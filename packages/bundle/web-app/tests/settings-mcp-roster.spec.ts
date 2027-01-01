@@ -28,9 +28,20 @@ describe('web-app MCP settings roster', () => {
     expect(patch).toContain("- id: file-upload\n      name: '@deepseek-ai/dsh-client-file-upload'")
   })
 
-  it('keeps dynamic Cordis tools disabled in Standard mode', () => {
+  it.each([
+    ['standard', false],
+    ['ptc', false],
+    ['cordis', true],
+  ] as const)('sets the dynamic Cordis tools policy for %s', (preset, enabled) => {
     const root = fileURLToPath(new URL('..', import.meta.url))
-    const standard = readFileSync(resolve(root, 'presets/standard.patch.yml'), 'utf8')
-    expect(standard).toContain("- id: tool-cordis\n            name: '@deepseek-ai/dsh-tool-cordis'\n            config:\n              dynamic: false")
+    const file = `presets/${preset}.patch.yml`
+    const manifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as {
+      files: string[]
+      dsh: { bundle: { patch: string[] } }
+    }
+    expect(manifest.files).toContain(file)
+    expect(manifest.dsh.bundle.patch).toContain(`./${file}`)
+    const patch = readFileSync(resolve(root, file), 'utf8')
+    expect(patch).toContain(`- id: tool-cordis\n            name: '@deepseek-ai/dsh-tool-cordis'\n            config:\n              dynamic: ${String(enabled)}`)
   })
 })

@@ -18,14 +18,14 @@ const AGENT = { id: 'cordis-tool-test' } as Agent
 async function setup(dynamic?: boolean): Promise<Context> {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
-  await ctx.plugin(Timer)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRegistry)
+  await ctx.use(Timer)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRegistry)
   ctx.tools.setRoot(new NativeToolRegistry())
-  await ctx.plugin(DynamicCordisRunnerService)
-  await ctx.plugin({ name, inject, apply, Config }, dynamic === undefined ? undefined : { dynamic })
+  await ctx.use(DynamicCordisRunnerService)
+  await ctx.use({ name, inject, apply, Config }, dynamic === undefined ? undefined : { dynamic })
   return ctx
 }
 

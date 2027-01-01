@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount this plugin once in the Host composition for the inspection registry and its Host providers, or for the dynamic-package lifecycle. Browser lifecycle consumers also require the Client runner and UI package. Shipped Standard mode exposes inspection; Creator also provides model tools for temporary dynamic packages.
+Mount this plugin once in the Host composition for the inspection registry and its Host providers, or for the dynamic-package lifecycle. Browser lifecycle consumers also require the Client runner and UI package. Agent Mode and Legacy mode expose inspection. Creator mode also provides model tools for temporary dynamic packages.
 
 ### Inspect input routing
 
