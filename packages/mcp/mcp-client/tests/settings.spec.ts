@@ -39,6 +39,7 @@ interface DynamicEventRecord {
 interface DynamicEvents {
   started: DynamicEventRecord[]
   stopped: DynamicEventRecord[]
+  activate?: () => Promise<void>
 }
 
 const emptyInbox: Inbox = {
@@ -125,6 +126,7 @@ async function bootManager(directory: string, events: DynamicEvents): Promise<{ 
             apply: (child: Context, config: { serverName: string; cwd: string }) => {
               events.started.push({ serverName: config.serverName, cwd: config.cwd })
               child.effect(() => () => { events.stopped.push({ serverName: config.serverName, cwd: config.cwd }) })
+              return events.activate?.()
             },
           }
         }
@@ -309,6 +311,26 @@ describe('mcp-client settings configuration', () => {
     expect(inject).toEqual([])
   })
 
+  it('releases a client when the session closes during activation', async () => {
+    const directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-mcp-settings-')))
+    directories.push(directory)
+    const gate: PromiseWithResolvers<void> = Promise.withResolvers()
+    const events: DynamicEvents = { started: [], stopped: [], activate: () => gate.promise }
+    const { ctx } = await bootManager(directory, events)
+    const server = { enabled: true, transport: 'stdio' as const, serverName: 'pending', command: 'node', args: [], cwd: directory, url: '' }
+    await ctx.settings.update(MCP_SETTINGS_NAMESPACE, { enabled: true, servers: { pending: server } })
+    const agent = await createMockAgent(ctx, 'pending-client', directory)
+    const starting = ctx.parallel('agent/created', { agent, source: 'startup' })
+    try {
+      await vi.waitFor(() => { expect(events.started).toHaveLength(1) })
+      await ctx.parallel('agent/disposed', { agent })
+    } finally {
+      gate.resolve()
+      await starting
+    }
+    await vi.waitFor(() => { expect(events.stopped).toEqual([{ serverName: 'pending', cwd: directory }]) })
+  })
+
   it('uses the recorded workspace for new clients without moving an existing client', async () => {
     const directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-mcp-workspace-')))
     directories.push(directory)
@@ -318,8 +340,9 @@ describe('mcp-client settings configuration', () => {
     await mkdir(moved)
     const events: DynamicEvents = { started: [], stopped: [] }
     const { ctx } = await bootManager(directory, events)
-    await ctx.use(SystemPrompt)
+    await ctx.use(MemorySessionDataService)
     await ctx.use(SessionProjections)
+    await ctx.use(SystemPrompt)
     await ctx.use(LocalFileSystem, { cwd: directory })
     await ctx.use(WorkingDirectory, { defaultDirectory: directory })
 

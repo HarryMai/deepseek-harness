@@ -292,7 +292,7 @@ export class McpClientSettingsGroup {
     return [...all]
   }
 
-  /** Reconcile MCP client instances for a single live agent session. */
+  /** Track each child through activation so a settings change or session exit can dispose it. */
   private async reconcileAgent(agent: Agent): Promise<void> {
     if (this.stopped || this.ctx.fiber.isDisposed) return
     const settings: McpSettings = {
@@ -338,10 +338,17 @@ export class McpClientSettingsGroup {
 
     const plugin = await this.resolveClientPlugin()
     for (const [id, { entry, signature }] of nextEntries.entries()) {
+      if (this.stopped || this.liveAgents.get(agent) !== serverInstances) return
       if (serverInstances.has(id)) continue
       try {
-        const fiber = await agent.ctx.use(plugin as never, entry.config as never)
+        const fiber = agent.ctx.use(plugin as never, entry.config as never)
         serverInstances.set(id, { signature, fiber })
+        const settled = await fiber.settle()
+        if ('reason' in settled) {
+          if (serverInstances.get(id)?.fiber === fiber) serverInstances.delete(id)
+          await fiber.dispose()
+          throw settled.reason
+        }
       } catch (error: unknown) {
         this.ctx.logger.warn(`mcp-client settings: could not mount ${id} on session ${agent.id}`)
         this.ctx.logger.warn(error)
