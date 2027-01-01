@@ -583,7 +583,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
       const edit = dialog.getByRole('button', { name: `编辑 ${provider}`, exact: true })
       const openEditor = async (): Promise<void> => {
         await edit.click()
-        await dialog.getByText('自定义设置', { exact: true }).click()
+        await dialog.getByRole('button', { name: '高级设置', exact: true }).click()
         await dialog.getByText('请求兼容性', { exact: true }).click()
       }
       const role = dialog.getByRole('combobox', { name: 'developer 角色支持', exact: true })
